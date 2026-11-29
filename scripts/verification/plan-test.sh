@@ -34,6 +34,9 @@ assert_plan release-workflow .github/workflows/release.yml verify-fast-all,relea
 assert_plan post-merge-workflow .github/workflows/post-merge-full.yml verify-fast-all,release-contract true true
 assert_plan ci-workflow .github/workflows/ci.yml verify-fast-all,release-contract true true
 assert_plan image-inventory apps/cli/internal/localbundle/assets/images.list go,release-contract false true
+assert_plan grafana-dashboard deploy/helm/axern/files/grafana/dashboards/axern-core.json verify-fast-all,release-contract true true
+assert_plan grafana-check scripts/grafana-assets-check.sh verify-fast-all,release-contract true true
+assert_plan helm-observability-check scripts/helm-observability-contract-check.sh verify-fast-all,release-contract true true
 assert_plan build-cache scripts/dev-env/docker-build-cache.sh verify-fast-all,release-contract true true
 assert_plan full-gate scripts/verify-all.sh verify-fast-all,release-contract true true
 assert_plan release-gate scripts/verify-release.sh verify-fast-all,release-contract true true

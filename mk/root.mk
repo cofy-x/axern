@@ -195,7 +195,7 @@ axern-cli-e2e: build-go ## Run the product CLI end-to-end verification
 axern-cli-image-ref-e2e: build-go ## Run the product CLI external image-ref smoke verification
 	bash $(ROOTDIR)/scripts/cli-e2e/axern-cli-image-ref-e2e.sh
 
-grafana-assets-check: ## Verify Helm Grafana assets match local Grafana assets
+grafana-assets-check: ## Verify provisioned Grafana dashboards, mount paths, and metric queries
 	bash $(ROOTDIR)/scripts/grafana-assets-check.sh
 
 test-go: sdk-go-test ## Run root Go tests
