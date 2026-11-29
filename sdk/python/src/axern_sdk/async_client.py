@@ -16,7 +16,7 @@ from axern.control.run.v1 import run_pb2, run_pb2_grpc
 from axern.control.workspace.v1 import workspace_pb2, workspace_pb2_grpc
 from axern.node.sandbox.v1 import node_pb2, node_pb2_grpc
 from axern.control.tunnel.v1 import tunnel_pb2, tunnel_pb2_grpc
-from axern_sdk._internal.run_state import run_is_terminal
+from axern_sdk._internal.run_state import rootfs_snapshot_result, run_is_terminal
 from axern_sdk._internal.channel import async_control_channel
 from axern_sdk._internal.errors import sandbox_rpc_error
 from axern_sdk._internal.resources import ResourceQuantity
@@ -511,27 +511,13 @@ class AsyncAxernClient:
         deadline = None if timeout is None else loop.time() + timeout
         run = await self.get_run(run_id, timeout=timeout)
 
-        def result(current: run_pb2.Run) -> run_pb2.RootfsSnapshotResult | None:
-            if not current.HasField("rootfs_snapshot"):
-                raise SandboxLifecycleError(
-                    f"run {run_id} did not request a rootfs snapshot"
-                )
-            if current.rootfs_snapshot.status == run_pb2.ROOTFS_SNAPSHOT_STATUS_READY:
-                return current.rootfs_snapshot
-            if current.rootfs_snapshot.status == run_pb2.ROOTFS_SNAPSHOT_STATUS_FAILED:
-                raise SandboxLifecycleError(
-                    f"run {run_id} rootfs snapshot failed: "
-                    f"{current.rootfs_snapshot.message}"
-                )
-            return None
-
-        if snapshot := result(run):
+        if snapshot := rootfs_snapshot_result(run_id, run):
             return snapshot
         remaining = None if deadline is None else max(0.0, deadline - loop.time())
         async for updated in self.watch_run(
             run_id, after_version=run.version, timeout=remaining
         ):
-            if snapshot := result(updated):
+            if snapshot := rootfs_snapshot_result(run_id, updated):
                 return snapshot
         raise SandboxLifecycleError(
             f"run {run_id} watch ended before the rootfs snapshot was finalized"
