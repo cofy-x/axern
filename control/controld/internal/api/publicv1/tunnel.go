@@ -44,7 +44,7 @@ func (s *Server) CreateTunnelSession(ctx context.Context, req *tunnelv1.CreateTu
 		}
 		session, err := s.waitTunnelReady(ctx, result.Session.GetSessionID(), readyTimeout)
 		if err != nil {
-			s.revokeTunnelAfterReadyWaitFailure(result.Session.GetSessionID(), err)
+			s.revokeTunnelAfterReadyWaitFailure(ctx, result.Session.GetSessionID(), err)
 			opErr = err
 			return nil, err
 		}
@@ -53,17 +53,19 @@ func (s *Server) CreateTunnelSession(ctx context.Context, req *tunnelv1.CreateTu
 	return &tunnelv1.CreateTunnelSessionResponse{Session: result.Session, ClientToken: result.ClientToken}, nil
 }
 
-func (s *Server) revokeTunnelAfterReadyWaitFailure(sessionID string, cause error) {
+func (s *Server) revokeTunnelAfterReadyWaitFailure(parent context.Context, sessionID string, cause error) {
 	if strings.TrimSpace(sessionID) == "" || s.deps.Tunnels == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 5*time.Second)
 	defer cancel()
 	reason := "ready wait failed"
 	if cause != nil {
 		reason = fmt.Sprintf("ready wait failed: %v", cause)
 	}
-	_, _ = s.deps.Tunnels.Revoke(ctx, sessionID, reason, s.deps.Now())
+	ctx, op := publicOps.Tunnel(ctx, ctrlobs.SpanTunnelRevoke, publicActionRevoke)
+	_, err := s.deps.Tunnels.Revoke(ctx, sessionID, reason, s.deps.Now())
+	op.End(err)
 }
 
 func (s *Server) waitTunnelReady(ctx context.Context, sessionID string, timeout time.Duration) (*tunnelv1.TunnelSession, error) {

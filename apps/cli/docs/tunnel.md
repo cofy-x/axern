@@ -34,6 +34,8 @@ For the setup outcomes below, `CreateTunnelSession` returns its usual gRPC statu
 
 `TUNNEL_SESSION_FAILED` identifies the terminal failure category; the node's safe human-readable reason may provide more context but is not a stable reason code. A failed `wait_ready=true` call does not return the created session or client token. Invalid arguments, missing resources, authorization failures, and unexpected infrastructure errors retain their usual gRPC status handling.
 
+After creating a session, controld attempts revocation if the readiness wait fails, including when the caller cancels. If the store cannot record that revocation, the configured session expiry and Allocation termination bound its lifetime. The public call preserves the original wait error. There is no separate revocation deadline after store recovery.
+
 Inspect or diagnose sessions without exposing their tokens:
 
 ```bash
