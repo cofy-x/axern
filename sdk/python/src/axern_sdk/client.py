@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import time
 import hashlib
 from collections.abc import Generator, Iterable
@@ -22,7 +21,7 @@ from axern_sdk._internal.channel import control_channel
 from axern_sdk._internal.errors import sandbox_rpc_error
 from axern_sdk._internal.resources import ResourceQuantity
 from axern_sdk._internal.specs import environment_spec, execution_projections, run_request
-from axern_sdk.context import load_context
+from axern_sdk.context import _context_channel_options, _env_connection, load_context
 from axern_sdk.errors import SandboxLifecycleError, SandboxTimeoutError
 from axern_sdk.network_policy import NetworkPolicy
 from axern_sdk.models import (
@@ -142,32 +141,19 @@ class AxernClient:
     ) -> "AxernClient":
         """Create a control-plane client from Axern SDK environment variables."""
 
-        return cls(
-            target or os.getenv("AXERN_ENDPOINT", DEFAULT_ENDPOINT),
-            channel=channel,
-            tls_ca_cert=tls_ca_cert or os.getenv("AXERN_TLS_CA_CERT") or None,
-            tls_cert=tls_cert or os.getenv("AXERN_TLS_CERT") or None,
-            tls_key=tls_key or os.getenv("AXERN_TLS_KEY") or None,
-            tls_server_name=tls_server_name
-            or os.getenv("AXERN_TLS_SERVER_NAME")
-            or None,
-            proxy_mode=proxy_mode or os.getenv("AXERN_PROXY_MODE", "env"),
+        endpoint, options = _env_connection(
+            target, DEFAULT_ENDPOINT, tls_ca_cert=tls_ca_cert, tls_cert=tls_cert,
+            tls_key=tls_key, tls_server_name=tls_server_name, proxy_mode=proxy_mode,
         )
+        return cls(endpoint, channel=channel, **options)
+
 
     @classmethod
     def from_context(
         cls, path: str, name: str = "", *, channel: grpc.Channel | None = None
     ) -> "AxernClient":
         context = load_context(path, name)
-        return cls(
-            context.endpoint,
-            channel=channel,
-            tls_ca_cert=context.tls.ca_cert,
-            tls_cert=context.tls.cert,
-            tls_key=context.tls.key,
-            tls_server_name=context.tls.server_name,
-            proxy_mode=context.proxy_mode,
-        )
+        return cls(context.endpoint, channel=channel, **_context_channel_options(context))
 
     def close(self) -> None:
         if self._owns_channel:

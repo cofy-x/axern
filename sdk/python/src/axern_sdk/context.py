@@ -1,11 +1,12 @@
-"""Explicit loader for Axern CLI contexts."""
+"""Connection settings from the process environment or an explicitly selected CLI context."""
 
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,37 @@ class AxernContext:
     ssh_identity_file: str
     tls: TLSContext
     proxy_mode: str
+
+
+class _ChannelOptions(TypedDict):
+    tls_ca_cert: str | None
+    tls_cert: str | None
+    tls_key: str | None
+    tls_server_name: str | None
+    proxy_mode: str
+
+
+def _env_connection(
+    target: str | None, default_endpoint: str, *, tls_ca_cert: str | None, tls_cert: str | None,
+    tls_key: str | None, tls_server_name: str | None, proxy_mode: str | None,
+) -> tuple[str, _ChannelOptions]:
+    return target or os.getenv("AXERN_ENDPOINT", default_endpoint), {
+        "tls_ca_cert": tls_ca_cert or os.getenv("AXERN_TLS_CA_CERT") or None,
+        "tls_cert": tls_cert or os.getenv("AXERN_TLS_CERT") or None,
+        "tls_key": tls_key or os.getenv("AXERN_TLS_KEY") or None,
+        "tls_server_name": tls_server_name or os.getenv("AXERN_TLS_SERVER_NAME") or None,
+        "proxy_mode": proxy_mode or os.getenv("AXERN_PROXY_MODE", "env"),
+    }
+
+
+def _context_channel_options(context: AxernContext) -> _ChannelOptions:
+    return {
+        "tls_ca_cert": context.tls.ca_cert,
+        "tls_cert": context.tls.cert,
+        "tls_key": context.tls.key,
+        "tls_server_name": context.tls.server_name,
+        "proxy_mode": context.proxy_mode,
+    }
 
 
 def load_context(path: str | Path, name: str = "") -> AxernContext:
