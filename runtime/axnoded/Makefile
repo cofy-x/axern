@@ -38,7 +38,7 @@ GO_GCFLAGS=$(shell set -- ${GOPATHS}; echo "-gcflags=-trimpath=$${1}/src")
 
 GOTEST ?= $(GO) test
 TESTFLAGS ?= $(EXTRA_TESTFLAGS)
-HOST_TEST_PACKAGES ?= ./cmd/axern-sandboxd/... ./config ./internal/environmentcache ./internal/network/ebpf ./internal/nodestate ./internal/observability/trace ./pkg/errord ./pkg/truncindex
+HOST_TEST_PACKAGES ?= ./cmd/axern-sandboxd/... ./config ./internal/environmentcache ./internal/network/ebpf ./internal/nodestate ./internal/observability/trace ./pkg/errord ./pkg/truncindex $(if $(filter linux,$(GOOS)),./internal/natbench ./internal/service/process)
 
 .PHONY: all clean test test-host check-architecture release release-binary release-cli protos protos-docker protos-docker-build tidy vendor fmt vet help \
 	verify-docker verify-docker-build verify-docker-conformance verify-network-policy-linux-smoke verify-network-policy-linux-matrix \
@@ -114,7 +114,7 @@ test-process-race: ## race-check Linux sandbox process ownership and stream clea
 	@test "$(GOOS)" = linux || { echo 'test-process-race requires Linux' >&2; exit 1; }
 	@$(GO) test -race -count=3 -timeout=120s ./internal/sandboxd ./internal/sandboxd/proc ./internal/sandboxd/process ./internal/sandboxd/workload ./internal/sandboxd/server ./internal/runtime/sandboxd
 
-test-host: verify-docker-network-contract verify-startup-matrix-contract ## run the host-safe unit subset for non-Linux development hosts
+test-host: verify-docker-network-contract verify-startup-matrix-contract ## run the unit subset supported on this host
 	@echo "$(WHALE) $@"
 	@$(GO) clean -testcache
 	@$(GOTEST) ${TESTFLAGS} ${HOST_TEST_PACKAGES}
