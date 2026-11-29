@@ -52,26 +52,49 @@ if awk '/message NamespaceQuotaEvent \{/{inside=1} inside{print} inside && /^}/{
 	exit 1
 fi
 
-before="$(mktemp)"
-after="$(mktemp)"
-trap 'rm -f "${before}" "${after}"' EXIT
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/axern-proto-check.XXXXXX")"
+trap 'rm -rf -- "${scratch}"' EXIT
+candidate="${scratch}/source"
+before="${scratch}/before"
+python3 scripts/export-source-tree.py "${candidate}"
 
-snapshot_generated_state() {
-  git status --short --untracked-files=all -- "${GENERATED_PATHS[@]}"
-  git diff --binary -- "${GENERATED_PATHS[@]}"
-}
+# Keep compiler output, tools, and the Python environment inside the export.
+# Other source symlinks are left as exported by Git.
+write_paths=("${GENERATED_PATHS[@]}" sdk/proto/bin .venv)
+while IFS= read -r -d '' link; do
+  relative="${link#"${candidate}/"}"
+  for path in "${write_paths[@]}"; do
+    if [[ "${relative}" == "${path}" || "${relative}" == "${path}/"* || "${path}" == "${relative}/"* ]]; then
+      echo "Cannot regenerate protobuf files through a symlink: ${relative}" >&2
+      exit 1
+    fi
+  done
+done < <(find "${candidate}" -type l -print0)
 
-snapshot_generated_state > "${before}"
-bash scripts/proto-generate.sh
-snapshot_generated_state > "${after}"
-
-if cmp -s "${before}" "${after}"; then
-  echo "proto_generated_check_ok=true"
-  exit 0
+# Keep the current generated files (including uncommitted changes) as the
+# baseline. The generator can remove whole trees before invoking its tools.
+for path in "${GENERATED_PATHS[@]}"; do
+  mkdir -p "${before}/${path}"
+  if [[ -d "${candidate}/${path}" ]]; then
+    cp -R "${candidate}/${path}/." "${before}/${path}/"
+  fi
+done
+# These ignored binaries are installed by sdk/proto's pinned tools target.
+# Copy any existing cache so missing tools are installed only in the export.
+if [[ -d sdk/proto/bin ]]; then
+  cp -RL sdk/proto/bin "${candidate}/sdk/proto/"
 fi
+(cd "${candidate}" && UV_PROJECT_ENVIRONMENT="${candidate}/.venv" bash scripts/proto-generate.sh)
 
-echo "proto generated outputs changed after regeneration." >&2
-echo "Run 'make protos' and commit the generated outputs." >&2
-git status --short --untracked-files=all -- "${GENERATED_PATHS[@]}" >&2
-git diff --stat -- "${GENERATED_PATHS[@]}" >&2
-exit 1
+drift=false
+for path in "${GENERATED_PATHS[@]}"; do
+  mkdir -p "${candidate}/${path}"
+  if ! git diff --no-index --stat -- "${before}/${path}" "${candidate}/${path}"; then
+    drift=true
+  fi
+done
+if [[ "${drift}" == true ]]; then
+  echo "Generated protobuf outputs differ. Run 'make protos' and commit the generated outputs." >&2
+  exit 1
+fi
+echo "proto_generated_check_ok=true"

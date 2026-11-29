@@ -29,6 +29,10 @@ def main() -> None:
             raise SystemExit(f"invalid source path: {relative}")
 
         source = root / relative
+        # An index entry can outlive a directory replaced by a working-tree
+        # symlink. Git exports the link itself and omits its old descendants.
+        if source.parent.resolve() != source.parent:
+            continue
         if not source.is_file() and not source.is_symlink():
             continue
         target = destination / relative

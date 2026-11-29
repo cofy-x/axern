@@ -7,6 +7,7 @@ cd "${ROOT_DIR}"
 
 rm -rf sdk/go/gen/axern
 rm -rf internal/proto/gen/axern
+mkdir -p sdk/python/src/axern
 find sdk/python/src/axern -type d -name '__pycache__' -prune -exec rm -rf {} +
 find sdk/python/src/axern -type f \( \
   -name '*_pb2.py' -o \

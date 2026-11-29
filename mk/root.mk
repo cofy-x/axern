@@ -72,6 +72,7 @@ proto-generate: ## Regenerate committed Go, Python, and runtime-internal protobu
 	bash $(ROOTDIR)/scripts/proto-generate.sh
 
 proto-generated-check: ## Verify committed protobuf outputs match source contracts
+	bash $(ROOTDIR)/scripts/verification/proto-generated-check-test.sh
 	bash $(ROOTDIR)/scripts/proto-generated-check.sh
 
 clean: ## Remove root build artifacts
