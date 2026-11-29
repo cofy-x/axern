@@ -548,12 +548,8 @@ export class AxernClient {
   async *readRunOutput(runId: string, options: ReadRunOutputOptions = {}): AsyncGenerator<Record<string, unknown>> {
     // Output is Allocation-local and may be unavailable after cleanup; callers
     // that need durable bytes must consume and persist them before then.
-    const response = await unary<Record<string, unknown>, { run?: Record<string, unknown> }>(
-      this.runControl,
-      "GetRun",
-      { run_id: required("runId", runId) },
-    );
-    const allocationId = String(response.run?.allocation_id ?? "");
+    const run = await this.getRun(required("runId", runId));
+    const allocationId = String(run?.allocation_id ?? "");
     if (allocationId === "") throw new Error(`run ${runId} output is not available yet`);
     let cursor = options.cursor ?? "";
     let retryDelayMs = 100;
@@ -578,11 +574,11 @@ export class AxernClient {
         const code = (error as { code?: number }).code;
         const startupNotFound = code === grpc.status.NOT_FOUND;
         if (!(options.follow ?? false) || (!transientReadError(error) && !startupNotFound)) {
-          throw mapRpcError(error, "read run output");
+          throw mapRpcError(error, "read run output", allocationId);
         }
         if (startupNotFound) {
           notFoundSince ||= Date.now();
-          if (Date.now() - notFoundSince >= 30_000) throw mapRpcError(error, "read run output");
+          if (Date.now() - notFoundSince >= 30_000) throw mapRpcError(error, "read run output", allocationId);
         }
       } finally {
         node.close();
