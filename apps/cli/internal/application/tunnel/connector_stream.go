@@ -46,13 +46,18 @@ func (c *connector) openLocal(ctx context.Context, streamID uint64) {
 	}
 	var old net.Conn
 	c.mu.Lock()
+	if ctx.Err() != nil {
+		c.mu.Unlock()
+		_ = conn.Close()
+		return
+	}
 	old = c.conns[streamID]
 	c.conns[streamID] = conn
 	c.mu.Unlock()
 	if old != nil {
 		_ = old.Close()
 	}
-	go c.copyLocalToRelay(streamID, conn)
+	c.workers.Go(func() { c.copyLocalToRelay(streamID, conn) })
 }
 
 func (c *connector) copyLocalToRelay(streamID uint64, conn net.Conn) {
