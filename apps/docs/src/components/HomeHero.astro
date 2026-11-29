@@ -7,8 +7,18 @@ const { locale = 'en' } = Astro.props;
 const zh = locale === 'zh-cn';
 const base = zh ? '/zh-cn' : '';
 
+import { getEntry } from 'astro:content';
 import SandboxScene from './SandboxScene.astro';
 import HeroBackdrop from './HeroBackdrop.astro';
+
+const guides = await Promise.all(
+  ['getting-started', 'sdk', 'guides/workspaces', 'guides/run'].map(async (slug) => {
+    const id = zh ? `zh-cn/${slug}` : slug;
+    const guide = await getEntry('docs', id) ?? (zh ? await getEntry('docs', slug) : undefined);
+    if (!guide) throw new Error(`Missing homepage guide: ${slug}`);
+    return { href: `/${id}/`, title: guide.data.title, description: guide.data.description };
+  }),
+);
 
 const escapeHtml = (value: string) => value
   .replaceAll('&', '&amp;')
@@ -137,8 +147,8 @@ axern run python:3.12-slim -- python -c 'print(42)'`,
     </h1>
     <p class="ax-lede">
       {zh
-        ? '基于 gVisor 的自托管执行平台，向简单的单机 serving 演进。Agent 规划与协作由你的应用负责。'
-        : 'A self-hosted execution platform with gVisor isolation, moving toward simple single-host serving. Agent planning and collaboration stay in your application.'}
+        ? '在一台 Linux 主机上，通过 gVisor 隔离执行 Agent 任务。你的应用负责规划与协作。'
+        : 'Run isolated agent tasks on one Linux host with gVisor. Your application handles planning and collaboration.'}
     </p>
     <div class="ax-actions">
       <a class="ax-button ax-button--primary" href={`${base}/getting-started/`}>
@@ -229,45 +239,15 @@ axern run python:3.12-slim -- python -c 'print(42)'`,
   <div class="ax-section__heading">
     <p class="ax-eyebrow">{zh ? '从这里开始' : 'START HERE'}</p>
     <h2 id="ax-paths-heading">{zh ? '按你的目标进入文档' : 'Find your path through the docs'}</h2>
-    <p>{zh ? '从当前可运行的本地开发栈和 SDK 开始，了解单机服务与持久工作空间的后续方向。' : 'Start with the working local development stack and SDKs, then explore the planned single-host service and persistent workspaces.'}</p>
   </div>
   <div class="ax-workload-grid ax-workload-grid--paths not-content">
-    <article>
-      <div class="ax-workload-meta">
-        <span class="ax-workload-tag">[ QUICKSTART ]</span>
-        <span class="ax-workload-index">01 / 04</span>
-      </div>
-      <h3>{zh ? '运行你的第一个沙箱' : 'Run your first sandbox'}</h3>
-      <p>{zh ? '安装 CLI，通过 Docker Compose 启动本地开发栈并执行隔离代码。' : 'Install the CLI, start the local development stack with Docker Compose, and execute isolated code.'}</p>
-      <a href={`${base}/getting-started/`}>{zh ? '进入快速开始' : 'Start the quickstart'}</a>
-    </article>
-    <article>
-      <div class="ax-workload-meta">
-        <span class="ax-workload-tag">[ SDK ]</span>
-        <span class="ax-workload-index">02 / 04</span>
-      </div>
-      <h3>{zh ? '编程公开 API' : 'Program the public API'}</h3>
-      <p>{zh ? '使用 Python、Go 或 TypeScript SDK，与 CLI 共享同一套平台能力。' : 'Use the Python, Go, or TypeScript SDK—same platform capabilities as the CLI, no SSH fallbacks.'}</p>
-      <a href={`${base}/sdk/`}>{zh ? '选择 SDK' : 'Choose an SDK'}</a>
-    </article>
-    <article>
-      <div class="ax-workload-meta">
-        <span class="ax-workload-tag">[ DIRECTION ]</span>
-        <span class="ax-workload-index">03 / 04</span>
-      </div>
-      <h3>{zh ? '计划中的单机服务' : 'Planned single-host serving'}</h3>
-      <p>{zh ? '面向个人 Agent 系统，规划更简单的 Linux 部署、长期沙箱服务与持久 Workspace。' : 'Simpler Linux deployment, long-running sandbox services, and persistent Workspaces for personal agent systems are planned.'}</p>
-      <a href="https://github.com/cofy-x/axern/blob/main/docs/decisions/single-host-agent-serving.md">{zh ? '阅读方向决策' : 'Read the direction decision'}</a>
-    </article>
-    <article>
-      <div class="ax-workload-meta">
-        <span class="ax-workload-tag">[ OUTPUTS ]</span>
-        <span class="ax-workload-index">04 / 04</span>
-      </div>
-      <h3>{zh ? '交付声明输出' : 'Deliver declared outputs'}</h3>
-      <p>{zh ? '在 Run 中声明有限输出，在 runtime 清理前封存，并在输出截止时间前下载保存：清理开始后 15 分钟即过期。' : 'Declare bounded Run outputs, seal them before runtime cleanup, and download them before the output deadline: 15 minutes after cleanup begins.'}</p>
-      <a href={`${base}/guides/run/`}>{zh ? '查看 Run 合同' : 'Read the Run contract'}</a>
-    </article>
+    {guides.map((guide) => (
+      <article>
+        <h3>{guide.title}</h3>
+        <p>{guide.description}</p>
+        <a href={guide.href} aria-label={zh ? `阅读指南：${guide.title}` : `Read guide: ${guide.title}`}>{zh ? '阅读指南' : 'Read guide'}</a>
+      </article>
+    ))}
   </div>
 </section>
 
@@ -280,6 +260,7 @@ axern run python:3.12-slim -- python -c 'print(42)'`,
     <p>{zh ? 'Axern 的控制面、Gateway、节点运行时、CLI 与 SDK 在同一 Apache-2.0 仓库中。你可以运行现有本地开发栈、检查执行契约，并参与以单机为先的产品演进。' : 'Axern keeps its control plane, gateway, node runtime, CLI, and SDKs in one Apache-2.0 repository. Run the existing local development stack, inspect its execution contracts, and contribute to the single-host-first direction.'}</p>
     <div class="ax-actions">
       <a class="ax-button ax-button--primary" href="https://github.com/cofy-x/axern">{zh ? '浏览 GitHub 仓库' : 'Explore the repository'}</a>
+      <a class="ax-button" href="https://github.com/cofy-x/axern/blob/main/docs/decisions/single-host-agent-serving.md">{zh ? '单机设计决策' : 'Single-host design'}</a>
       <a class="ax-button" href="https://github.com/cofy-x/axern/blob/main/docs/product/product-direction.md">{zh ? '产品方向' : 'Product direction'}</a>
     </div>
   </div>
@@ -290,7 +271,10 @@ axern run python:3.12-slim -- python -c 'print(42)'`,
     <span class="ax-maturity__badge">PRE-1.0</span>
     <strong>{zh ? '当前适合评估与贡献' : 'Ready for evaluation and contribution'}</strong>
   </div>
-  <p>{zh ? '专门的单机 serving 部署和持久 Workspace 尚未实现。当前本地路径是 Compose 开发栈，可写存储属于 Allocation，封存输出在清理开始 15 分钟后过期。' : 'Dedicated single-host serving and persistent Workspaces are not implemented yet. The local path is a Compose development stack; writable storage is Allocation-local, and sealed outputs expire 15 minutes after cleanup begins.'}</p>
+  <p>
+    {zh ? 'Linux 原生部署处于预览阶段，持久 Workspace 仍为实验功能。' : 'Native Linux serving is in preview. Persistent Workspaces are experimental.'}
+    {' '}<a href="https://github.com/cofy-x/axern/blob/main/deploy/standalone/INSTALL.md#published-native-previews">{zh ? '查看已验证的安装配置' : 'Check qualified installation profiles'}</a>
+  </p>
 </aside>
 
 <script>

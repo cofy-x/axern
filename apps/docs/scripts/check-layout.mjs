@@ -61,6 +61,8 @@ const CASES = [
   { path: '/', width: 390, checks: ['no-overflow'] },
   { path: '/', width: 1500, checks: ['no-overflow', 'cards-aligned', 'code-gutter'] },
   { path: '/', width: 2560, checks: ['no-overflow', 'cards-aligned', 'code-gutter'] },
+  { path: '/zh-cn/', width: 390, checks: ['no-overflow'] },
+  { path: '/zh-cn/', width: 1500, checks: ['no-overflow', 'cards-aligned', 'code-gutter'] },
   { path: '/guides/run/', width: 390, checks: ['no-overflow'] },
   { path: '/guides/run/', width: 2560, checks: ['no-overflow', 'sidebar-groups'] },
   { path: '/zh-cn/guides/run/', width: 2560, checks: ['no-overflow'] },

@@ -24,7 +24,7 @@ main:has(.ax-hero) .content-panel + .content-panel { border-top: 0; }
   z-index: -1;
   top: 4rem;
   right: 50%;
-  width: min(72rem, 100vw);
+  width: min(72rem, 100%);
   height: 34rem;
   border-radius: 50%;
   background: radial-gradient(circle, color-mix(in srgb, var(--ax-primary) 10%, transparent), transparent 68%);
@@ -829,27 +829,6 @@ main:has(.ax-hero) .content-panel + .content-panel { border-top: 0; }
   border-color: var(--ax-primary);
   background: var(--ax-primary);
   color: #fff;
-}
-
-.ax-workload-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.ax-workload-tag {
-  padding: 0.42rem 0.55rem;
-  background: var(--sl-color-white);
-  color: var(--sl-color-black);
-  font: 750 0.66rem/1 var(--ax-font-mono);
-  letter-spacing: 0.08em;
-}
-
-.ax-workload-index {
-  color: var(--sl-color-gray-3);
-  font: 650 0.66rem/1 var(--ax-font-mono);
-  letter-spacing: 0.08em;
 }
 
 .ax-code-section {

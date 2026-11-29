@@ -99,7 +99,7 @@ export default defineConfig({
     sitemap({ i18n: { defaultLocale: 'en', locales: { en: 'en-US', 'zh-cn': 'zh-CN' } } }),
     starlight({
       title: 'Axern',
-      description: 'A self-hosted execution platform for AI agents, powered by gVisor and moving toward simpler single-host serving.',
+      description: 'Run isolated agent tasks on one Linux host with gVisor.',
       favicon: '/favicon.svg',
       customCss: ['./src/styles/custom.css'],
       defaultLocale: 'root',
