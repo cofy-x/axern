@@ -18,7 +18,8 @@ import (
 func TestServiceReadOnlyOperations(t *testing.T) {
 	dir := t.TempDir()
 	filePath := filepath.Join(dir, "message.txt")
-	require.NoError(t, os.WriteFile(filePath, []byte("hello"), 0640))
+	require.NoError(t, os.WriteFile(filePath, []byte("hello"), 0600))
+	require.NoError(t, os.Chmod(filePath, 0640))
 	require.NoError(t, os.Mkdir(filepath.Join(dir, "subdir"), 0755))
 
 	service := NewService()
