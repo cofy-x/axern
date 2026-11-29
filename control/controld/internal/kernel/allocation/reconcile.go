@@ -151,18 +151,7 @@ type LifecycleRetryFilter struct {
 	Limit   int
 }
 
-type ForceLifecycleRetryRequest struct {
-	AllocationID   string
-	OperatorReason string
-	RequestedRunAt time.Time
-}
-
-type FailLifecycleRetryRequest struct {
-	AllocationID   string
-	OperatorReason string
-}
-
-type ClearLifecycleRetryRequest struct {
+type LifecycleRetryAction struct {
 	AllocationID   string
 	OperatorReason string
 }

@@ -14,9 +14,9 @@ import (
 
 type AllocationLifecycleRetries interface {
 	ListAllocationLifecycleRetries(ctx context.Context, filter allocationkernel.LifecycleRetryFilter, now time.Time) ([]allocationkernel.LifecycleRetryItem, error)
-	ForceAllocationLifecycleRetry(ctx context.Context, req allocationkernel.ForceLifecycleRetryRequest, now time.Time) (*allocationkernel.LifecycleRetryItem, error)
-	FailAllocationLifecycleRetry(ctx context.Context, req allocationkernel.FailLifecycleRetryRequest, now time.Time) (*allocationkernel.LifecycleRetryItem, error)
-	ClearAllocationLifecycleRetry(ctx context.Context, req allocationkernel.ClearLifecycleRetryRequest, now time.Time) (*allocationkernel.LifecycleRetryItem, error)
+	ForceAllocationLifecycleRetry(ctx context.Context, req allocationkernel.LifecycleRetryAction, now time.Time) (*allocationkernel.LifecycleRetryItem, error)
+	FailAllocationLifecycleRetry(ctx context.Context, req allocationkernel.LifecycleRetryAction, now time.Time) (*allocationkernel.LifecycleRetryItem, error)
+	ClearAllocationLifecycleRetry(ctx context.Context, req allocationkernel.LifecycleRetryAction, now time.Time) (*allocationkernel.LifecycleRetryItem, error)
 }
 
 type AdminAuditEvents interface {

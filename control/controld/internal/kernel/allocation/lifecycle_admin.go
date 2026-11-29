@@ -26,54 +26,14 @@ func NormalizeLifecycleRetryFilter(in LifecycleRetryFilter) LifecycleRetryFilter
 	return out
 }
 
-func NormalizeForceLifecycleRetryRequest(in ForceLifecycleRetryRequest) ForceLifecycleRetryRequest {
-	return ForceLifecycleRetryRequest{
-		AllocationID:   strings.TrimSpace(in.AllocationID),
-		OperatorReason: strings.TrimSpace(in.OperatorReason),
-		RequestedRunAt: in.RequestedRunAt,
+func (action LifecycleRetryAction) Normalize() (LifecycleRetryAction, error) {
+	action.AllocationID = strings.TrimSpace(action.AllocationID)
+	action.OperatorReason = strings.TrimSpace(action.OperatorReason)
+	if action.AllocationID == "" {
+		return action, grpcstatus.Error(codes.InvalidArgument, "allocation_id is required")
 	}
-}
-
-func ValidateForceLifecycleRetryRequest(req ForceLifecycleRetryRequest) error {
-	if req.AllocationID == "" {
-		return grpcstatus.Error(codes.InvalidArgument, "allocation_id is required")
+	if action.OperatorReason == "" {
+		return action, grpcstatus.Error(codes.InvalidArgument, "operator_reason is required")
 	}
-	if req.OperatorReason == "" {
-		return grpcstatus.Error(codes.InvalidArgument, "operator_reason is required")
-	}
-	return nil
-}
-
-func NormalizeFailLifecycleRetryRequest(in FailLifecycleRetryRequest) FailLifecycleRetryRequest {
-	return FailLifecycleRetryRequest{
-		AllocationID:   strings.TrimSpace(in.AllocationID),
-		OperatorReason: strings.TrimSpace(in.OperatorReason),
-	}
-}
-
-func ValidateFailLifecycleRetryRequest(req FailLifecycleRetryRequest) error {
-	if req.AllocationID == "" {
-		return grpcstatus.Error(codes.InvalidArgument, "allocation_id is required")
-	}
-	if req.OperatorReason == "" {
-		return grpcstatus.Error(codes.InvalidArgument, "operator_reason is required")
-	}
-	return nil
-}
-
-func NormalizeClearLifecycleRetryRequest(in ClearLifecycleRetryRequest) ClearLifecycleRetryRequest {
-	return ClearLifecycleRetryRequest{
-		AllocationID:   strings.TrimSpace(in.AllocationID),
-		OperatorReason: strings.TrimSpace(in.OperatorReason),
-	}
-}
-
-func ValidateClearLifecycleRetryRequest(req ClearLifecycleRetryRequest) error {
-	if req.AllocationID == "" {
-		return grpcstatus.Error(codes.InvalidArgument, "allocation_id is required")
-	}
-	if req.OperatorReason == "" {
-		return grpcstatus.Error(codes.InvalidArgument, "operator_reason is required")
-	}
-	return nil
+	return action, nil
 }

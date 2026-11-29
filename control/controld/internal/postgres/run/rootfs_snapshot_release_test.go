@@ -187,7 +187,7 @@ func TestClearLifecycleRetryWaitsForSnapshotPublication(t *testing.T) {
 
 	var clearErr error
 	workers.Go(func() {
-		_, clearErr = pgadmin.NewStore(db).ClearAllocationLifecycleRetry(ctx, allocationkernel.ClearLifecycleRetryRequest{
+		_, clearErr = pgadmin.NewStore(db).ClearAllocationLifecycleRetry(ctx, allocationkernel.LifecycleRetryAction{
 			AllocationID: "alloc-final-snapshot", OperatorReason: "clear terminal allocation",
 		}, now)
 	})

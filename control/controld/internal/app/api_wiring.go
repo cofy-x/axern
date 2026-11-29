@@ -32,7 +32,6 @@ type nodeProfile struct {
 }
 
 type apiProfile struct {
-	admin            appadmin.AllocationLifecycleControl
 	adminAudit       appadmin.AuditControl
 	adminReliability appadmin.ReliabilityControl
 	adminNodes       appadmin.NodeControl
@@ -45,7 +44,7 @@ func (a *App) buildAPIs() {
 	profile := a.buildAPIProfile(selector)
 	a.adminAPI = apiadminv1.New(apiadminv1.Dependencies{
 		Now:                        func() time.Time { return a.now() },
-		AllocationLifecycleRetries: profile.admin,
+		AllocationLifecycleRetries: a.adminPG,
 		AdminAuditEvents:           profile.adminAudit,
 		Reliability:                profile.adminReliability,
 		Nodes:                      profile.adminNodes,
@@ -124,7 +123,6 @@ func (a *App) authoritativeProfile(selector *placement.Selector) apiProfile {
 	runs := apprun.NewAuthoritative(a.runStore, selector)
 	environments := appenvironment.NewAuthoritative(a.imageResolver, a.secretDB, a.runStore)
 	profile := apiProfile{
-		admin:      appadmin.NewAllocationLifecycleControl(a.adminPG),
 		adminAudit: appadmin.NewAuditControl(a.adminPG),
 		adminReliability: appadmin.NewReliabilityControl(a.adminPG, func() reconcilekernel.HealthSnapshot {
 			if a.reconcileHealth == nil {
