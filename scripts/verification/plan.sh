@@ -51,6 +51,22 @@ if [[ -n "${paths_file}" ]]; then
 else
   git rev-parse --verify "${base_ref}^{commit}" >/dev/null
   git rev-parse --verify "${head_ref}^{commit}" >/dev/null
+  # Check the proposed source tree even when an earlier commit added the files.
+  if [[ "${head_ref}" == HEAD ]]; then
+    local_work=$(git ls-files --cached -- work/)
+  else
+    local_work=$(git ls-tree -r --name-only "${head_ref}" -- work/)
+  fi
+  if [[ -n "${local_work}" ]]; then
+    printf 'Remove repository-local work/ files from the Git index or candidate commit:\n%s\n' "${local_work}" >&2
+    exit 1
+  fi
+  # Removing a log in a later commit still publishes it with the branch.
+  work_history=$(git log --full-history -m --no-renames --diff-filter=AMT --format= --name-only "${base_ref}..${head_ref}" -- work/)
+  if [[ -n "${work_history}" ]]; then
+    printf 'Remove repository-local work/ files from the proposed commit history:\n%s\n' "${work_history}" >&2
+    exit 1
+  fi
   while IFS= read -r path; do [[ -n "${path}" ]] && paths+=("${path}"); done < <(
     {
       # Keep both names of a move as a deletion and an addition.

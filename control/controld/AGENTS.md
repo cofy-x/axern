@@ -26,4 +26,4 @@
 
 ## Validation
 
-Run `make -C control/controld test`, `make -C control/controld vet`, and `make -C control/controld check-architecture`; use `make verify-changed` for cross-component or Linux truth checks.
+Run `make -C control/controld test`, `make -C control/controld vet`, and `make -C control/controld check-architecture`. Run `make controld-postgres-test` when changing persistence behavior.
