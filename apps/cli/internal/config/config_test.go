@@ -8,22 +8,9 @@ import (
 	"github.com/cofy-x/axern/sdk/go/clientconfig"
 )
 
-func TestLoadMissingReturnsEmptyConfig(t *testing.T) {
-	cfg, err := Load(filepath.Join(t.TempDir(), "missing.json"))
-	if err != nil {
-		t.Fatalf("Load returned error: %v", err)
-	}
-	if cfg == nil {
-		t.Fatal("expected config")
-	}
-	if len(cfg.Contexts) != 0 {
-		t.Fatalf("expected no contexts, got %d", len(cfg.Contexts))
-	}
-}
-
 func TestSaveAndResolveContext(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	cfg := &File{
+	cfg := &clientconfig.File{
 		CurrentContext: "kind",
 		Contexts: map[string]*clientconfig.Context{
 			"kind": {
@@ -37,7 +24,7 @@ func TestSaveAndResolveContext(t *testing.T) {
 	if err := Save(path, cfg); err != nil {
 		t.Fatalf("Save returned error: %v", err)
 	}
-	name, ctx, ok, err := Resolve(path, "")
+	name, ctx, ok, err := clientconfig.Resolve(path, "")
 	if err != nil {
 		t.Fatalf("Resolve returned error: %v", err)
 	}
@@ -58,24 +45,12 @@ func TestSaveAndResolveContext(t *testing.T) {
 	}
 }
 
-func TestUnknownTopLevelFieldsAreRejected(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte(`{
-  "unknown_product_config": {"enabled": true}
-}`), 0o600); err != nil {
-		t.Fatalf("WriteFile returned error: %v", err)
-	}
-	if _, err := Load(path); err == nil {
-		t.Fatal("Load accepted an unknown top-level field")
-	}
-}
-
 func TestSaveTightensExistingConfigPermissions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(path, []byte("{}\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile returned error: %v", err)
 	}
-	if err := Save(path, &File{}); err != nil {
+	if err := Save(path, &clientconfig.File{}); err != nil {
 		t.Fatalf("Save returned error: %v", err)
 	}
 	info, err := os.Stat(path)

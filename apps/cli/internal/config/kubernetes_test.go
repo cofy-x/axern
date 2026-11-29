@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/cofy-x/axern/sdk/go/clientconfig"
 )
 
 func TestImportKubernetesSecretWritesPrivateCertificates(t *testing.T) {
@@ -32,7 +34,7 @@ func TestImportKubernetesSecretWritesPrivateCertificates(t *testing.T) {
 			t.Fatalf("%s mode = %o, want 600", key, info.Mode().Perm())
 		}
 	}
-	cfg, err := Load(configPath)
+	cfg, err := clientconfig.Load(configPath)
 	if err != nil {
 		t.Fatal(err)
 	}

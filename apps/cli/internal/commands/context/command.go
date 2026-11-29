@@ -77,7 +77,7 @@ func importKubernetesCommand(runtime command.Runtime) *cobra.Command {
 
 func currentCommand(runtime command.Runtime) *cobra.Command {
 	return &cobra.Command{Use: "current", Short: "Show the active context", Args: command.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		cfg, err := cliconfig.Load(runtime.Options.ConfigPath)
+		cfg, err := clientconfig.Load(runtime.Options.ConfigPath)
 		if err != nil {
 			return command.Usage(err)
 		}
@@ -103,7 +103,7 @@ func currentCommand(runtime command.Runtime) *cobra.Command {
 
 func listCommand(runtime command.Runtime) *cobra.Command {
 	return &cobra.Command{Use: "list", Short: "List configured contexts", Args: command.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		cfg, err := cliconfig.Load(runtime.Options.ConfigPath)
+		cfg, err := clientconfig.Load(runtime.Options.ConfigPath)
 		if err != nil {
 			return command.Usage(err)
 		}
@@ -112,7 +112,7 @@ func listCommand(runtime command.Runtime) *cobra.Command {
 			active = cfg.CurrentContext
 		}
 		rows := make([]output.ContextListRow, 0, len(cfg.Contexts))
-		for _, name := range cliconfig.ContextNames(cfg) {
+		for _, name := range clientconfig.ContextNames(cfg) {
 			profile := cfg.Contexts[name]
 			rows = append(rows, output.ContextListRow{Active: name == active, Name: name, Endpoint: profile.Endpoint, SSHEndpoint: profile.SSHEndpoint, ProxyMode: profile.ProxyMode})
 		}
@@ -126,7 +126,7 @@ func listCommand(runtime command.Runtime) *cobra.Command {
 
 func useCommand(runtime command.Runtime) *cobra.Command {
 	return &cobra.Command{Use: "use <name>", Short: "Select the active context", Args: command.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		cfg, err := cliconfig.Load(runtime.Options.ConfigPath)
+		cfg, err := clientconfig.Load(runtime.Options.ConfigPath)
 		if err != nil {
 			return command.Usage(err)
 		}
@@ -153,7 +153,7 @@ func setCommand(runtime command.Runtime) *cobra.Command {
 		if err := clientconfig.Validate(&value); err != nil {
 			return command.Usage(err)
 		}
-		cfg, err := cliconfig.Load(runtime.Options.ConfigPath)
+		cfg, err := clientconfig.Load(runtime.Options.ConfigPath)
 		if err != nil {
 			return command.Usage(err)
 		}

@@ -72,7 +72,7 @@ func ImportKubernetesSecret(secretJSON []byte, params KubernetesImportParams) er
 	if err := clientconfig.Validate(contextValue); err != nil {
 		return err
 	}
-	cfg, err := Load(params.ConfigPath)
+	cfg, err := clientconfig.Load(params.ConfigPath)
 	if err != nil {
 		return err
 	}

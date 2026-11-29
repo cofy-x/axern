@@ -1,69 +1,19 @@
 package config
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"sort"
 
 	"github.com/cofy-x/axern/sdk/go/clientconfig"
 )
 
-const (
-	DefaultDirName  = "axern"
-	DefaultFileName = "config.json"
-)
-
-type File struct {
-	CurrentContext string                           `json:"current_context,omitempty"`
-	Contexts       map[string]*clientconfig.Context `json:"contexts,omitempty"`
-}
-
-func DefaultPath() string {
-	return clientconfig.DefaultPath()
-}
-
-func Load(path string) (*File, error) {
+func Save(path string, cfg *clientconfig.File) error {
 	if path == "" {
-		path = DefaultPath()
-	}
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return &File{Contexts: map[string]*clientconfig.Context{}}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	cfg := &File{}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(cfg); err != nil {
-		return nil, fmt.Errorf("parse axern config %q: %w", path, err)
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("parse axern config %q: multiple JSON values", path)
-	}
-	if cfg.Contexts == nil {
-		cfg.Contexts = map[string]*clientconfig.Context{}
-	}
-	for name, context := range cfg.Contexts {
-		if err := clientconfig.Validate(context); err != nil {
-			return nil, fmt.Errorf("invalid axern context %q: %w", name, err)
-		}
-	}
-	return cfg, nil
-}
-
-func Save(path string, cfg *File) error {
-	if path == "" {
-		path = DefaultPath()
+		path = clientconfig.DefaultPath()
 	}
 	if cfg == nil {
-		cfg = &File{}
+		cfg = &clientconfig.File{}
 	}
 	if cfg.Contexts == nil {
 		cfg.Contexts = map[string]*clientconfig.Context{}
@@ -80,42 +30,4 @@ func Save(path string, cfg *File) error {
 		return err
 	}
 	return os.Chmod(path, 0o600)
-}
-
-func Resolve(path, contextName string) (string, *clientconfig.Context, bool, error) {
-	cfg, err := Load(path)
-	if err != nil {
-		return "", nil, false, err
-	}
-	name := contextName
-	if name == "" {
-		name = cfg.CurrentContext
-	}
-	if name == "" {
-		return "", nil, false, nil
-	}
-	ctx, ok := cfg.Contexts[name]
-	if !ok || ctx == nil {
-		return "", nil, false, fmt.Errorf("axern context %q not found in %s", name, resolvedPath(path))
-	}
-	return name, ctx, true, nil
-}
-
-func ContextNames(cfg *File) []string {
-	if cfg == nil || len(cfg.Contexts) == 0 {
-		return nil
-	}
-	names := make([]string, 0, len(cfg.Contexts))
-	for name := range cfg.Contexts {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
-}
-
-func resolvedPath(path string) string {
-	if path != "" {
-		return path
-	}
-	return DefaultPath()
 }

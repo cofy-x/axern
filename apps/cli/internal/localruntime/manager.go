@@ -601,7 +601,7 @@ func (m *Manager) validatedResetPath() (string, error) {
 	}
 	configPath := m.ConfigPath
 	if configPath == "" {
-		configPath = config.DefaultPath()
+		configPath = clientconfig.DefaultPath()
 	}
 	configPath, err = filepath.Abs(configPath)
 	if err != nil {
@@ -656,7 +656,7 @@ done`
 }
 
 func (m *Manager) removeContext() error {
-	cfg, err := config.Load(m.ConfigPath)
+	cfg, err := clientconfig.Load(m.ConfigPath)
 	if err != nil {
 		return err
 	}
@@ -712,7 +712,7 @@ func (m *Manager) Status(ctx context.Context) (Status, error) {
 	if err != nil {
 		return status, fmt.Errorf("inspect local disk usage: %w", err)
 	}
-	if cfg, err := config.Load(m.ConfigPath); err == nil {
+	if cfg, err := clientconfig.Load(m.ConfigPath); err == nil {
 		status.CurrentContext = cfg.CurrentContext
 		status.ContextCurrent = cfg.CurrentContext == ContextName
 	}
@@ -1066,7 +1066,7 @@ func firstNonEmpty(values ...string) string {
 }
 
 func (m *Manager) writeContext(use bool) error {
-	cfg, err := config.Load(m.ConfigPath)
+	cfg, err := clientconfig.Load(m.ConfigPath)
 	if err != nil {
 		return err
 	}
