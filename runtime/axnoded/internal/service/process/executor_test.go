@@ -27,7 +27,7 @@ func (r *sessionMappingRuntime) OpenExecSession(_ context.Context, request *runt
 
 func TestOpenProcessUsesExecSessionContract(t *testing.T) {
 	handler := &sessionMappingRuntime{}
-	_, err := NewExecutor().OpenProcess(t.Context(), Target{ID: "allocation", Handler: handler}, &runtime.ProcessOpen{
+	_, err := openSession(t.Context(), testTarget("allocation", handler), &runtime.ProcessOpen{
 		ID: "process", Command: []string{"sh"}, Tty: true,
 		Env: map[string]string{"B": "2", "A": "1"}, Cwd: "/work", User: "1000",
 		InitialSize: &runtime.TerminalResize{Cols: 120, Rows: 40},

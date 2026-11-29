@@ -16,7 +16,7 @@ import (
 )
 
 func TestControllerExecRejectsInvalidArgument(t *testing.T) {
-	controller := NewController(Options{})
+	controller := NewController(nil)
 
 	_, err := controller.Exec(context.Background(), &runtime.ExecRequest{})
 
@@ -25,11 +25,9 @@ func TestControllerExecRejectsInvalidArgument(t *testing.T) {
 
 func TestControllerExecMapsTargetToRuntimeExec(t *testing.T) {
 	handler := &controllerHandler{FakeSandboxRuntime: runtimetest.NewFakeSandboxRuntime()}
-	controller := NewController(Options{
-		ExecTarget: func(id string) (sandboxtarget.Target, error) {
-			assert.Equal(t, "alloc-1", id)
-			return testTarget("alloc-1", handler), nil
-		},
+	controller := NewController(func(id string) (sandboxtarget.Target, error) {
+		assert.Equal(t, "alloc-1", id)
+		return testTarget("alloc-1", handler), nil
 	})
 
 	_, err := controller.Exec(context.Background(), &runtime.ExecRequest{
@@ -53,11 +51,9 @@ func TestControllerProcessSendsReadyAndExit(t *testing.T) {
 		FakeSandboxRuntime: runtimetest.NewFakeSandboxRuntime(),
 		session:            session,
 	}
-	controller := NewController(Options{
-		ExecTarget: func(id string) (sandboxtarget.Target, error) {
-			assert.Equal(t, "alloc-1", id)
-			return testTarget("alloc-1", handler), nil
-		},
+	controller := NewController(func(id string) (sandboxtarget.Target, error) {
+		assert.Equal(t, "alloc-1", id)
+		return testTarget("alloc-1", handler), nil
 	})
 	stream := &processStreamStub{requests: []*runtime.ProcessRequest{
 		{Payload: &runtime.ProcessRequest_Open{Open: &runtime.ProcessOpen{
@@ -85,10 +81,8 @@ func TestControllerExecStreamRecordsTimeoutResult(t *testing.T) {
 		FakeSandboxRuntime: runtimetest.NewFakeSandboxRuntime(),
 		session:            session,
 	}
-	controller := NewController(Options{
-		ExecTarget: func(id string) (sandboxtarget.Target, error) {
-			return testTarget(id, handler), nil
-		},
+	controller := NewController(func(id string) (sandboxtarget.Target, error) {
+		return testTarget(id, handler), nil
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
 	defer cancel()
