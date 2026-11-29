@@ -12,11 +12,11 @@ import (
 
 func (s *Store) WatchAllocationAccessGrants(ctx context.Context, nodeID string, afterRevision int64, now time.Time) ([]*accessgrantkernel.Record, int64, error) {
 	nodeID = strings.TrimSpace(nodeID)
-	subscription, err := s.accessGrantWatches.subscribe(ctx, nodeID)
+	subscription, err := s.accessGrantWatches.Subscribe(ctx, nodeID)
 	if err != nil {
 		return nil, afterRevision, fmt.Errorf("subscribe allocation access grant changes: %w", err)
 	}
-	defer subscription.close()
+	defer subscription.Close()
 	for {
 		grants, current, err := s.loadAllocationAccessGrants(ctx, nodeID, afterRevision, now)
 		if err != nil {
@@ -25,7 +25,7 @@ func (s *Store) WatchAllocationAccessGrants(ctx context.Context, nodeID string, 
 		if current > afterRevision {
 			return grants, current, nil
 		}
-		if err := subscription.wait(ctx); err != nil {
+		if err := subscription.Wait(ctx); err != nil {
 			return nil, afterRevision, err
 		}
 	}

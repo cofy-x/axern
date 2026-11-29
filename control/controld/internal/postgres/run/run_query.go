@@ -25,11 +25,11 @@ func (s *Store) GetRun(ctx context.Context, id string) (*runv1.Run, error) {
 
 func (s *Store) WatchRun(ctx context.Context, id string, afterVersion int64) (*runv1.Run, error) {
 	id = strings.TrimSpace(id)
-	subscription, err := s.runWatches.subscribe(ctx, id)
+	subscription, err := s.runWatches.Subscribe(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("subscribe run changes: %w", err)
 	}
-	defer subscription.close()
+	defer subscription.Close()
 	for {
 		run, err := s.GetRun(ctx, id)
 		if err != nil {
@@ -44,7 +44,7 @@ func (s *Store) WatchRun(ctx context.Context, id string, afterVersion int64) (*r
 		if run.GetVersion() > afterVersion || runkernel.IsWatchComplete(run) {
 			return run, nil
 		}
-		if err := subscription.wait(ctx); err != nil {
+		if err := subscription.Wait(ctx); err != nil {
 			return nil, err
 		}
 	}

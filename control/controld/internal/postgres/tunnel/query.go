@@ -77,11 +77,11 @@ func (s *Store) WatchNode(ctx context.Context, nodeID string, afterRevision int6
 		return nil, 0, grpcstatus.Error(codes.FailedPrecondition, "tunnel session watch is not configured")
 	}
 	nodeID = strings.TrimSpace(nodeID)
-	subscription, err := s.watches.subscribe(ctx, nodeID)
+	subscription, err := s.watches.Subscribe(ctx, nodeID)
 	if err != nil {
 		return nil, afterRevision, fmt.Errorf("subscribe tunnel session changes: %w", err)
 	}
-	defer subscription.close()
+	defer subscription.Close()
 	clockStartedAt := time.Now()
 	baseTime := now.UTC()
 	for {
@@ -101,9 +101,9 @@ func (s *Store) WatchNode(ctx context.Context, nodeID string, afterRevision int6
 			return nil, afterRevision, err
 		}
 		if !hasExpiry {
-			err = subscription.wait(ctx)
+			err = subscription.Wait(ctx)
 		} else {
-			_, err = subscription.waitFor(ctx, nextExpiry.Sub(currentTime))
+			err = subscription.WaitFor(ctx, nextExpiry.Sub(currentTime))
 		}
 		if err != nil {
 			return nil, afterRevision, err
