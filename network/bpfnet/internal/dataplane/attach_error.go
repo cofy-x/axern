@@ -2,59 +2,21 @@ package dataplane
 
 import "errors"
 
-type attachErrorKind int
-
-const (
-	attachErrorUnknown attachErrorKind = iota
-	attachErrorTCProbe
-	attachErrorReconcile
-)
-
-type attachError struct {
-	kind attachErrorKind
-	err  error
+// TCProbeError identifies failures probing an uplink or attaching its TC programs.
+type TCProbeError struct {
+	Cause error
 }
 
-func (e *attachError) Error() string {
-	if e == nil || e.err == nil {
-		return ""
-	}
-	return e.err.Error()
-}
-
-func (e *attachError) Unwrap() error {
-	if e == nil {
-		return nil
-	}
-	return e.err
-}
-
-func markTCProbeError(err error) error {
-	if err == nil {
-		return nil
-	}
-	return &attachError{kind: attachErrorTCProbe, err: err}
-}
-
-func markReconcileError(err error) error {
-	if err == nil {
-		return nil
-	}
-	return &attachError{kind: attachErrorReconcile, err: err}
-}
+func (e *TCProbeError) Error() string { return e.Cause.Error() }
+func (e *TCProbeError) Unwrap() error { return e.Cause }
 
 func SplitAttachError(err error) (tcProbeErr string, reconcileErr string) {
-	var typed *attachError
-	if errors.As(err, &typed) {
-		switch typed.kind {
-		case attachErrorTCProbe:
-			return typed.Error(), ""
-		case attachErrorReconcile:
-			return "", typed.Error()
-		}
+	if err == nil {
+		return "", ""
 	}
-	if err != nil {
-		reconcileErr = err.Error()
+	var probe *TCProbeError
+	if errors.As(err, &probe) {
+		return probe.Error(), ""
 	}
-	return tcProbeErr, reconcileErr
+	return "", err.Error()
 }

@@ -9,6 +9,7 @@ import (
 
 	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
 	tunnelv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
+	"github.com/cofy-x/axern/sdk/go/tunnelstate"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -24,7 +25,7 @@ func (s *Store) ResolveRelayTarget(ctx context.Context, sessionID string, now ti
 	if err != nil {
 		return "", err
 	}
-	if terminal(session.GetStatus()) {
+	if tunnelstate.IsTerminal(session.GetStatus()) {
 		return "", grpcstatus.Error(codes.PermissionDenied, "tunnel session is not active")
 	}
 	if strings.TrimSpace(internal.nodeEdgeTarget) == "" {
@@ -51,7 +52,13 @@ func (s *Store) List(ctx context.Context, namespace, allocationID string, includ
 		conds = append(conds, fmt.Sprintf("allocation_id = $%d", len(args)))
 	}
 	if !includeTerminal {
-		conds = append(conds, "status NOT IN ('TUNNEL_SESSION_STATUS_REVOKED','TUNNEL_SESSION_STATUS_EXPIRED','TUNNEL_SESSION_STATUS_FAILED')")
+		terminal := tunnelstate.TerminalStatuses()
+		names := make([]string, len(terminal))
+		for i, status := range terminal {
+			names[i] = status.String()
+		}
+		args = append(args, names)
+		conds = append(conds, fmt.Sprintf("status <> ALL($%d::text[])", len(args)))
 	}
 	rows, err := s.db.Pool().Query(ctx, `SELECT `+sessionSelectColumns()+` FROM tunnel_sessions WHERE `+strings.Join(conds, " AND ")+` ORDER BY created_at DESC`, args...)
 	if err != nil {
@@ -77,11 +84,11 @@ func (s *Store) WatchNode(ctx context.Context, nodeID string, afterRevision int6
 		return nil, 0, grpcstatus.Error(codes.FailedPrecondition, "tunnel session watch is not configured")
 	}
 	nodeID = strings.TrimSpace(nodeID)
-	subscription, err := s.watches.subscribe(ctx, nodeID)
+	subscription, err := s.watches.Subscribe(ctx, nodeID)
 	if err != nil {
 		return nil, afterRevision, fmt.Errorf("subscribe tunnel session changes: %w", err)
 	}
-	defer subscription.close()
+	defer subscription.Close()
 	clockStartedAt := time.Now()
 	baseTime := now.UTC()
 	for {
@@ -101,9 +108,9 @@ func (s *Store) WatchNode(ctx context.Context, nodeID string, afterRevision int6
 			return nil, afterRevision, err
 		}
 		if !hasExpiry {
-			err = subscription.wait(ctx)
+			err = subscription.Wait(ctx)
 		} else {
-			_, err = subscription.waitFor(ctx, nextExpiry.Sub(currentTime))
+			err = subscription.WaitFor(ctx, nextExpiry.Sub(currentTime))
 		}
 		if err != nil {
 			return nil, afterRevision, err

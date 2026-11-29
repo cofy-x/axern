@@ -17,7 +17,7 @@ import zipfile
 
 from native_runtime import (
     BundleError, EXECUTABLES, GVISOR_PATHS, ROOT, digest, json_bytes,
-    parse_lock, publish_new_directory, read_json, verify_bundle,
+    gvisor_payload, publish_new_directory, read_json, verify_bundle,
 )
 
 
@@ -238,11 +238,11 @@ def collect(archive: Path, sha256: str, inventory: Path, output: Path, gvisor: P
     manifest = verify_bundle(archive, sha256)
     packages, hashes = load_inventory(inventory, sha256, manifest)
     revision, gvisor_commit = manifest["source_revision"], manifest["gvisor"]["commit"]
-    lock = git(ROOT, "show", f"{revision}:runtime/axnoded/gvisor.lock").decode()
-    if parse_lock(lock, manifest["architecture"]) != manifest["gvisor"]:
+    lock = gvisor_payload.UpstreamLock(git(ROOT, "show", f"{revision}:runtime/axnoded/gvisor.lock").decode())
+    if lock.archive_identity(manifest["architecture"]) != manifest["gvisor"]:
         raise BundleError("source revision does not contain the archive gVisor lock")
-    tag = re.search(r"^AXERN_GVISOR_TAG_OBJECT=([0-9a-f]{40})$", lock, re.MULTILINE)
-    if not tag or git(gvisor, "rev-parse", f"{tag[1]}^{{commit}}").decode().strip() != gvisor_commit:
+    tag_object = lock.source_tag_object()
+    if git(gvisor, "rev-parse", f"{tag_object}^{{commit}}").decode().strip() != gvisor_commit:
         raise BundleError("gVisor source tag object does not resolve to the locked commit")
     local, axern_sums = axern_dependencies(ROOT, revision)
     locks = {"axern": axern_sums, "gvisor": gvisor_dependencies(gvisor, gvisor_commit)}
@@ -261,7 +261,7 @@ def collect(archive: Path, sha256: str, inventory: Path, output: Path, gvisor: P
         receipt = {
             "schema": "axern.native-delivery-notices.v1", "archive_sha256": sha256,
             "source_revision": revision, "architecture": manifest["architecture"], "version": manifest["version"],
-            "gvisor": {**manifest["gvisor"], "tag_object": tag[1]}, "inventory_sha256": hashes,
+            "gvisor": {**manifest["gvisor"], "tag_object": tag_object}, "inventory_sha256": hashes,
             "source_notice_units": records,
         }
         (evidence / "receipt.json").write_bytes(json_bytes(receipt))

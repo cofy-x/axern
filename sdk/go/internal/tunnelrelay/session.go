@@ -19,6 +19,7 @@ type sessionConfig struct {
 }
 
 type session struct {
+	workers      sync.WaitGroup
 	stream       tunnelv1.TunnelRelay_ConnectPeerClient
 	localTarget  string
 	sendMu       sync.Mutex
@@ -34,6 +35,10 @@ type localStream struct {
 	once sync.Once
 }
 
+func (local *localStream) close() {
+	local.once.Do(func() { _ = local.conn.Close() })
+}
+
 func newSession(stream tunnelv1.TunnelRelay_ConnectPeerClient, localTarget string, config sessionConfig) *session {
 	return &session{
 		stream:       stream,
@@ -46,15 +51,18 @@ func newSession(stream tunnelv1.TunnelRelay_ConnectPeerClient, localTarget strin
 }
 
 func (s *session) run(ctx context.Context) error {
-	pingDone := make(chan struct{})
-	go func() {
-		defer close(pingDone)
-		s.heartbeat(ctx)
-	}()
-	defer func() {
-		s.closeAll()
-		<-pingDone
-	}()
+	s.workers.Go(func() { s.heartbeat(ctx) })
+	received := make(chan error, 1)
+	s.workers.Go(func() { received <- s.receive(ctx) })
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case err := <-received:
+		return err
+	}
+}
+
+func (s *session) receive(ctx context.Context) error {
 	for {
 		frame, err := s.stream.Recv()
 		if err != nil {
@@ -114,10 +122,16 @@ func (s *session) openLocal(ctx context.Context, streamID uint64) {
 		return
 	}
 	local := &localStream{conn: conn}
+	// A later open can reuse the same ID. Each socket belongs to this attempt.
+	stop := context.AfterFunc(ctx, local.close)
 	s.streamsMu.Lock()
 	s.streams[streamID] = local
 	s.streamsMu.Unlock()
-	go s.copyLocalToRelay(streamID, local)
+	s.workers.Go(func() {
+		defer stop()
+		defer local.close()
+		s.copyLocalToRelay(streamID, local)
+	})
 }
 
 func (s *session) writeLocal(streamID uint64, data []byte) {
@@ -175,21 +189,7 @@ func (s *session) closeLocal(streamID uint64) {
 	delete(s.streams, streamID)
 	s.streamsMu.Unlock()
 	if local != nil {
-		local.once.Do(func() {
-			_ = local.conn.Close()
-		})
-	}
-}
-
-func (s *session) closeAll() {
-	s.streamsMu.Lock()
-	streams := s.streams
-	s.streams = map[uint64]*localStream{}
-	s.streamsMu.Unlock()
-	for _, local := range streams {
-		local.once.Do(func() {
-			_ = local.conn.Close()
-		})
+		local.close()
 	}
 }
 

@@ -68,6 +68,7 @@ job = re.search(r"^  go:\n(.*?)(?=^  [a-z][a-z-]*:|\Z)", source, re.M | re.S)
 assert job, "missing Go job"
 assert "runs-on: ubuntu-latest" in job.group(1), "Go job must execute on Linux"
 assert "libprotobuf-dev protobuf-compiler ripgrep jq" in job.group(1), "Linux tests require explicit host utilities"
+assert re.search(r"^        run: make go-check-architecture$", job.group(1), re.M), "Go job omits architecture checks"
 assert re.search(r"^        run: make axnoded-test$", job.group(1), re.M), "Go job omits full Linux node tests"
 print("manual_verification_workflow_contract_ok=true")
 PY

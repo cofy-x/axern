@@ -16,6 +16,8 @@ Hosted `CI`, `DCO`, and `Post-Merge Full` workflows are available on demand. `Po
 
 Each kind of evidence has one verification owner. Host-safe checks provide fast source feedback, Linux checks prove platform-specific behavior, full regression detects broad integration failures, and environment qualification proves a specific candidate in its target environment. Keeping those responsibilities distinct avoids duplicate gates while preserving stronger release evidence.
 
+The root Go test gate selects shared libraries by import-path prefix across the active workspace. Each library owns its unit tests, and compiling it as a dependency of a service does not execute those tests. Service gates retain their platform-specific checks, and the public Go SDK also runs outside the workspace against its published dependency lock.
+
 The maintainability budgets are five minutes for warm host-safe feedback, fifteen minutes for the standard selected PR path, and forty-five minutes for asynchronous full regression. Qualification is intentionally outside the PR feedback budget.
 
 ## Consequences

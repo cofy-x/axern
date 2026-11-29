@@ -27,22 +27,13 @@ lock_image() {
   printf '%s=%s@%s\n' "${key}" "${image%:*}" "${digest}" >>"${lock_tmp}"
 }
 
-declare -A internal=(
-  [POSTGRES_IMAGE]=postgres
-  [REGISTRY_IMAGE]=registry
-  [CONTROLD_IMAGE]=controld
-  [TUNNELD_IMAGE]=tunneld
-  [GATEWAYD_IMAGE]=gatewayd
-  [NODE_ALL_IN_ONE_IMAGE]=node-all-in-one
-)
-for key in "${!internal[@]}"; do
-  name="${internal[${key}]}"
+while IFS='=' read -r key name; do
   target="${AXERN_RELEASE_REGISTRY}/${name}:${candidate_tag}"
   docker buildx imagetools create --tag "${target}" \
     "${AXERN_RELEASE_REGISTRY}/${name}:${release_tag}-amd64" \
     "${AXERN_RELEASE_REGISTRY}/${name}:${release_tag}-arm64"
   lock_image "${key}" "${target}"
-done
+done <"${AXERN_RELEASE_IMAGE_INVENTORY}"
 
 LC_ALL=C sort -o "${lock_tmp}" "${lock_tmp}"
 mv "${lock_tmp}" "${output}"

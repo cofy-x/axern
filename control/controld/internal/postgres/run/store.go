@@ -2,6 +2,7 @@ package pgrun
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	placementkernel "github.com/cofy-x/axern/control/controld/internal/kernel/placement"
@@ -19,11 +20,13 @@ const (
 	defaultAllocationAccessGrantTTL = 5 * time.Minute
 )
 
+var errChangeWatchUnavailable = errors.New("postgres change watch listener unavailable")
+
 type Store struct {
 	db                 *postgres.DB
 	resourceAdmission  pgresourceadmission.Admission
-	accessGrantWatches *changeWatchHub
-	runWatches         *changeWatchHub
+	accessGrantWatches *postgres.ChangeListener
+	runWatches         *postgres.ChangeListener
 	reconcileWake      chan struct{}
 }
 
@@ -45,8 +48,8 @@ func NewStore(db *postgres.DB, options ...Option) *Store {
 	store := &Store{
 		db:                 db,
 		resourceAdmission:  pgresourceadmission.NewAdmission(resourcekernel.AdmissionPolicy{}, nil),
-		accessGrantWatches: newChangeWatchHub(db.Pool(), accessGrantChangeChannel, "allocation access grant"),
-		runWatches:         newChangeWatchHub(db.Pool(), runChangeChannel, "run"),
+		accessGrantWatches: db.Listen(accessGrantChangeChannel, "allocation access grant", errChangeWatchUnavailable),
+		runWatches:         db.Listen(runChangeChannel, "run", errChangeWatchUnavailable),
 		reconcileWake:      make(chan struct{}, 1),
 	}
 	for _, option := range options {
@@ -79,10 +82,10 @@ func (s *Store) WaitReconcileWork(ctx context.Context) error {
 
 func (s *Store) Close() {
 	if s != nil && s.accessGrantWatches != nil {
-		s.accessGrantWatches.close()
+		s.accessGrantWatches.Close()
 	}
 	if s != nil && s.runWatches != nil {
-		s.runWatches.close()
+		s.runWatches.Close()
 	}
 }
 

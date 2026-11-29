@@ -360,7 +360,10 @@ while not root.joinpath('finish').exists():
             local_target=upstream,
         )
         connector.start()
-        wait_for_tunnel_client(client, session_id)
+        wait_for_tunnel_event(
+            client, session_id, tunnel_pb2.TUNNEL_SESSION_EVENT_TYPE_CLIENT_CONNECTED,
+            superseded_by=tunnel_pb2.TUNNEL_SESSION_EVENT_TYPE_CLIENT_DISCONNECTED,
+        )
 
         allocation.mkdir("/run/client-inputs", parents=True)
         endpoint = (
@@ -713,27 +716,16 @@ def wait_for_allocation(client: AxernClient, run_id: str):
     raise RuntimeError("Run watch ended before Allocation binding")
 
 
-def wait_for_tunnel_client(client: AxernClient, session_id: str) -> None:
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        events = client.list_tunnel_events(session_id, limit=50)
-        if any(
-            event.event_type == tunnel_pb2.TUNNEL_SESSION_EVENT_TYPE_CLIENT_CONNECTED
-            for event in events
-        ):
-            return
-        time.sleep(0.1)
-    raise RuntimeError("Tunnel client did not connect")
-
-
 def wait_for_tunnel_event(
-    client: AxernClient, session_id: str, event_type: int
+    client: AxernClient, session_id: str, event_type: int, *, superseded_by: int | None = None,
 ) -> None:
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
-        events = client.list_tunnel_events(session_id, limit=50)
-        if any(event.event_type == event_type for event in events):
-            return
+        for event in client.list_tunnel_events(session_id, limit=50):
+            if event.event_type == event_type:
+                return
+            if event.event_type == superseded_by:
+                break
         time.sleep(0.1)
     raise RuntimeError(
         f"Tunnel did not report {tunnel_pb2.TunnelSessionEventType.Name(event_type)}"

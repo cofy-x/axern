@@ -1,35 +1,8 @@
 <canvas class="ax-hero-backdrop" data-hero-backdrop aria-hidden="true"></canvas>
 
 <script>
-  const heroBoxEdges = [
-    0, 1, 1, 3, 3, 2, 2, 0,
-    4, 5, 5, 7, 7, 6, 6, 4,
-    0, 4, 1, 5, 2, 6, 3, 7,
-  ];
-
-  const heroBoxCorners = (size: number) => [
-    [-size, -size, -size], [size, -size, -size],
-    [-size, size, -size], [size, size, -size],
-    [-size, -size, size], [size, -size, size],
-    [-size, size, size], [size, size, size],
-  ];
-
-  const heroBoxLines = (size: number) => {
-    const corners = heroBoxCorners(size);
-    const values: number[] = [];
-    heroBoxEdges.forEach((index) => values.push(...corners[index]));
-    return new Float32Array(values);
-  };
-
-  const heroBoxFaces = (size: number) => {
-    const corners = heroBoxCorners(size);
-    const faces = [
-      0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5,
-      0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6,
-      0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3,
-    ];
-    return new Float32Array(faces.flatMap((index) => corners[index]));
-  };
+  import { boxVertices } from './scene-box';
+  import { createSceneGraphics, observeSceneFrames } from './scene-webgl';
 
   const heroOrbitRing = () => {
     const values: number[] = [];
@@ -114,76 +87,28 @@
   document.querySelectorAll<HTMLCanvasElement>('[data-hero-backdrop]').forEach((canvas) => {
     if (canvas.dataset.heroBackdropReady === 'true') return;
 
-    const gl = canvas.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: true });
-    if (!gl) {
+    const graphics = createSceneGraphics(canvas, heroVertexSource, heroFragmentSource);
+    if (!graphics) {
       canvas.remove();
       return;
     }
-
-    const compile = (type: number, source: string) => {
-      const shader = gl.createShader(type);
-      if (!shader) return null;
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      if (gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return shader;
-      gl.deleteShader(shader);
-      return null;
-    };
-
-    const vertex = compile(gl.VERTEX_SHADER, heroVertexSource);
-    const fragment = compile(gl.FRAGMENT_SHADER, heroFragmentSource);
-    const program = vertex && fragment ? gl.createProgram() : null;
-    if (!vertex || !fragment || !program) {
-      if (vertex) gl.deleteShader(vertex);
-      if (fragment) gl.deleteShader(fragment);
-      canvas.remove();
-      return;
-    }
-    gl.attachShader(program, vertex);
-    gl.attachShader(program, fragment);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      gl.deleteProgram(program);
-      gl.deleteShader(vertex);
-      gl.deleteShader(fragment);
-      canvas.remove();
-      return;
-    }
-    gl.deleteShader(vertex);
-    gl.deleteShader(fragment);
-    gl.useProgram(program);
+    const { gl, program, makeBuffer, bind, resize } = graphics;
     canvas.dataset.heroBackdropReady = 'true';
 
-    const positionLocation = gl.getAttribLocation(program, 'aPosition');
     const timeLocation = gl.getUniformLocation(program, 'uTime');
-    const aspectLocation = gl.getUniformLocation(program, 'uAspect');
-    const pointSizeLocation = gl.getUniformLocation(program, 'uPointSize');
     const pointerLocation = gl.getUniformLocation(program, 'uPointer');
     const colorLocation = gl.getUniformLocation(program, 'uColor');
     const pointsLocation = gl.getUniformLocation(program, 'uPoints');
 
-    const makeBuffer = (values: Float32Array) => {
-      const buffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, values, gl.STATIC_DRAW);
-      return { buffer, count: values.length / 3 };
-    };
-
-    const outerLines = makeBuffer(heroBoxLines(0.95));
-    const innerLines = makeBuffer(heroBoxLines(0.52));
-    const innerFaces = makeBuffer(heroBoxFaces(0.52));
+    const outerLines = makeBuffer(boxVertices('edges', 0.95));
+    const innerLines = makeBuffer(boxVertices('edges', 0.52));
+    const innerFaces = makeBuffer(boxVertices('faces', 0.52));
     const ring = makeBuffer(heroOrbitRing());
     const particles = makeBuffer(heroParticles());
 
     let rgb: [number, number, number] = [0.47, 0.66, 1.0];
     let accentRgb: [number, number, number] = [0.47, 0.66, 1.0];
-    const motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
-    let reducedMotion = motionQuery.matches;
     const pointer = { x: 0, y: 0, targetX: 0, targetY: 0 };
-    let visible = true;
-    let frame = 0;
-    let disposed = false;
-
     const readCssColor = (property: string, fallback: [number, number, number]) => {
       const raw = getComputedStyle(document.documentElement).getPropertyValue(property).trim();
       const match = raw.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
@@ -202,12 +127,6 @@
       accentRgb = readCssColor('--ax-hero-accent', rgb);
     };
 
-    const bind = (entry: { buffer: WebGLBuffer | null }) => {
-      gl.bindBuffer(gl.ARRAY_BUFFER, entry.buffer);
-      gl.enableVertexAttribArray(positionLocation);
-      gl.vertexAttribPointer(positionLocation, 3, gl.FLOAT, false, 0, 0);
-    };
-
     const draw = (
       entry: { buffer: WebGLBuffer | null; count: number },
       mode: number,
@@ -215,26 +134,15 @@
       points = false,
       color: [number, number, number] = rgb,
     ) => {
-      bind(entry);
+      if (!entry.buffer) return;
+      bind(entry.buffer);
       gl.uniform4fv(colorLocation, [color[0], color[1], color[2], alpha]);
       gl.uniform1f(pointsLocation, points ? 1 : 0);
       gl.drawArrays(mode, 0, entry.count);
     };
 
-    const render = (now: number) => {
-      if (disposed) return;
-      const bounds = canvas.getBoundingClientRect();
-      const ratio = Math.min(devicePixelRatio || 1, 1.5);
-      const width = Math.max(1, Math.round(bounds.width * ratio));
-      const height = Math.max(1, Math.round(bounds.height * ratio));
-      if (canvas.width !== width || canvas.height !== height) {
-        canvas.width = width;
-        canvas.height = height;
-      }
-      gl.viewport(0, 0, width, height);
-      gl.uniform1f(aspectLocation, width / height);
-      gl.uniform1f(pointSizeLocation, ratio * 3.4);
-
+    const render = (now: number, reducedMotion: boolean) => {
+      resize(3.4);
       pointer.x += (pointer.targetX - pointer.x) * 0.04;
       pointer.y += (pointer.targetY - pointer.y) * 0.04;
       const time = reducedMotion ? 0 : now * 0.001;
@@ -255,8 +163,6 @@
       draw(ring, gl.LINE_STRIP, dark ? 0.14 : 0.22, false, dark ? rgb : accentRgb);
       draw(outerLines, gl.LINES, 0.38);
       draw(innerLines, gl.LINES, 0.9);
-
-      if (!reducedMotion && visible && !document.hidden) frame = requestAnimationFrame(render);
     };
 
     const hero = canvas.closest<HTMLElement>('.ax-hero') ?? canvas;
@@ -270,66 +176,26 @@
       pointer.targetX = 0;
       pointer.targetY = 0;
     };
-    const handleVisibilityChange = () => {
-      if (!document.hidden && visible) start();
-    };
-    const handleMotionChange = (event: MediaQueryListEvent) => {
-      reducedMotion = event.matches;
-      start();
-    };
-
-    const start = () => {
-      cancelAnimationFrame(frame);
-      frame = 0;
-      if (disposed || !visible || document.hidden) return;
-      frame = requestAnimationFrame(render);
-    };
-
+    const frames = observeSceneFrames(canvas, '80px', render);
     readThemeColor();
     const themeObserver = new MutationObserver(() => {
       readThemeColor();
-      start();
+      frames.start();
     });
     themeObserver.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ['data-theme'],
     });
-    const resizeObserver = new ResizeObserver(start);
-    resizeObserver.observe(canvas);
-    const intersectionObserver = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
-      if (visible) start();
-      else {
-        cancelAnimationFrame(frame);
-        frame = 0;
-      }
-    }, { rootMargin: '80px' });
-    intersectionObserver.observe(canvas);
-
-    const buffers = [outerLines, innerLines, innerFaces, ring, particles];
     const cleanup = () => {
-      if (disposed) return;
-      disposed = true;
-      cancelAnimationFrame(frame);
-      frame = 0;
+      frames.dispose();
       themeObserver.disconnect();
-      resizeObserver.disconnect();
-      intersectionObserver.disconnect();
       hero.removeEventListener('pointermove', handlePointerMove);
       hero.removeEventListener('pointerleave', handlePointerLeave);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      motionQuery.removeEventListener('change', handleMotionChange);
-      document.removeEventListener('astro:before-swap', cleanup);
-      buffers.forEach(({ buffer }) => { if (buffer) gl.deleteBuffer(buffer); });
-      gl.deleteProgram(program);
+      graphics.dispose();
       delete canvas.dataset.heroBackdropReady;
     };
-
     hero.addEventListener('pointermove', handlePointerMove);
     hero.addEventListener('pointerleave', handlePointerLeave);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    motionQuery.addEventListener('change', handleMotionChange);
     document.addEventListener('astro:before-swap', cleanup, { once: true });
-    start();
   });
 </script>

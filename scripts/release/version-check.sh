@@ -101,22 +101,17 @@ for image in ("postgres", "controld", "tunneld", "gatewayd", "node-all-in-one"):
     if not re.search(expected, values):
         raise SystemExit(f"deploy/helm/axern/values.yaml does not reference {image} v{image_version}")
 
-tool_versions = {}
-for line in (root / "runtime/axnoded/gvisor.lock").read_text().splitlines():
-    if line and not line.startswith("#"):
-        key, value = line.split("=", 1)
-        tool_versions[key] = value
-for key in ("AXERN_GVISOR_RELEASE",):
-    if not tool_versions.get(key):
-        raise SystemExit(f"runtime tool version {key} is missing")
-for key in ("AXERN_GVISOR_SHA512_AMD64", "AXERN_GVISOR_SHA512_ARM64"):
-    if not re.fullmatch(r"[0-9a-f]{128}", tool_versions.get(key, "")):
-        raise SystemExit(f"runtime tool digest {key} is invalid")
-if tool_versions.get("AXERN_GVISOR_TAG") != f"release-{tool_versions.get('AXERN_GVISOR_RELEASE', '')}":
-    raise SystemExit("gVisor source tag and artifact release do not match")
-for key in ("AXERN_GVISOR_TAG_OBJECT", "AXERN_GVISOR_COMMIT"):
-    if not re.fullmatch(r"[0-9a-f]{40}", tool_versions.get(key, "")):
-        raise SystemExit(f"gVisor source identity {key} is invalid")
+sys.path.insert(0, str(root / "runtime/axnoded"))
+from gvisor_payload import MACHINES, PayloadError, UpstreamLock
+
+try:
+    lock = UpstreamLock((root / "runtime/axnoded/gvisor.lock").read_text())
+    lock.source_tag_object()
+    for arch in MACHINES:
+        lock.archive_identity(arch)
+except PayloadError as error:
+    raise SystemExit(str(error)) from error
+
 for relative in (
     "deploy/images/lib/node-runtime-base.Dockerfile",
     "runtime/axnoded/docker/benchmark/Dockerfile",

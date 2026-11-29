@@ -155,7 +155,9 @@ func TestInspectMountTargetsRejectsRelativeAndSpecialLeaf(t *testing.T) {
 func TestSeedMountTargetsCopiesExistingParentMetadata(t *testing.T) {
 	lower := t.TempDir()
 	upper := t.TempDir()
-	require.NoError(t, os.Mkdir(filepath.Join(lower, "etc"), 0710))
+	etc := filepath.Join(lower, "etc")
+	require.NoError(t, os.Mkdir(etc, 0700))
+	require.NoError(t, os.Chmod(etc, 0710))
 
 	require.NoError(t, seedMountTargets(lower, upper, []MountTarget{{Destination: "/etc/hosts", Kind: TargetRegularFile}}))
 	parent, err := os.Stat(filepath.Join(upper, "etc"))

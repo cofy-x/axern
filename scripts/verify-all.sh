@@ -138,6 +138,7 @@ describe_step() {
     bootstrap) echo "Bootstrap repository toolchains and workspace dependencies" ;;
     agent-doc-check) echo "Validate repository Markdown links and module contract indexing" ;;
     axern-cli-check-architecture) echo "Verify product CLI package boundary constraints" ;;
+    controld-check-architecture) echo "Verify controld package boundary constraints" ;;
     gatewayd-check-architecture) echo "Verify gatewayd package boundary constraints" ;;
     imagemgr-check-architecture) echo "Verify imagemgr package boundary constraints" ;;
     axnoded-check-architecture) echo "Verify axnoded package boundary constraints" ;;
@@ -187,17 +188,8 @@ run_step() {
     agent-doc-check)
       run_cmd make agent-doc-check
       ;;
-    axern-cli-check-architecture)
-      run_cmd make axern-cli-check-architecture
-      ;;
-    gatewayd-check-architecture)
-      run_cmd make gatewayd-check-architecture
-      ;;
-    imagemgr-check-architecture)
-      run_cmd make imagemgr-check-architecture
-      ;;
-    axnoded-check-architecture)
-      run_cmd make axnoded-check-architecture
+    axern-cli-check-architecture|controld-check-architecture|gatewayd-check-architecture|imagemgr-check-architecture|axnoded-check-architecture)
+      run_cmd make "$1"
       ;;
     lint)
       run_cmd make lint
@@ -288,6 +280,7 @@ run_step() {
 steps=(
   agent-doc-check
   axern-cli-check-architecture
+  controld-check-architecture
   gatewayd-check-architecture
   imagemgr-check-architecture
   axnoded-check-architecture

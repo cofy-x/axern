@@ -143,28 +143,6 @@ def check_elf(header: bytes, arch: str, name: str) -> None:
         raise BundleError(f"expected a Linux {arch} ELF executable: {name}")
 
 
-def parse_lock(data: str, arch: str) -> dict:
-    values = {}
-    for line in data.splitlines():
-        if not line or line.startswith("#"):
-            continue
-        match = re.fullmatch(r"(AXERN_GVISOR_[A-Z0-9_]+)=([A-Za-z0-9.-]+)", line)
-        if not match or match[1] in values:
-            raise BundleError("invalid or duplicate gVisor lock assignment")
-        values[match[1]] = match[2]
-    try:
-        release = values["AXERN_GVISOR_RELEASE"]
-        commit = values["AXERN_GVISOR_COMMIT"]
-        checksum = values[f"AXERN_GVISOR_SHA512_{arch.upper()}"]
-    except KeyError as error:
-        raise BundleError("incomplete gVisor lock") from error
-    if not re.fullmatch(r"[0-9a-f]{40}", commit) or not re.fullmatch(r"[0-9a-f]{128}", checksum):
-        raise BundleError("invalid gVisor identity/checksum")
-    if not re.fullmatch(r"[0-9]{8}\.[0-9]+", release):
-        raise BundleError("invalid gVisor release")
-    return {"release": release, "commit": commit, "archive_sha512": checksum}
-
-
 def source_identity(root: pathlib.Path) -> tuple[str, int]:
     def git(*args: str) -> str:
         return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
@@ -312,7 +290,10 @@ def verify_bundle(path: pathlib.Path, expected_sha256: str) -> dict:
                 if name == "share/axern/gvisor-selected.lock.json":
                     selected_data = bytes(small)
                 elif name == "share/axern/gvisor.lock":
-                    lock = parse_lock(small.decode(), manifest["architecture"])
+                    try:
+                        lock = gvisor_payload.UpstreamLock(small.decode()).archive_identity(manifest["architecture"])
+                    except gvisor_payload.PayloadError as error:
+                        raise BundleError(str(error)) from error
                 elif name == "requirements.json" and read_json(small) != REQUIREMENTS:
                     raise BundleError("runtime requirements mismatch")
                 elif name == "share/axern/registry_auths.json" and read_json(small) != {}:
@@ -344,7 +325,11 @@ def build(root: pathlib.Path, output_dir: pathlib.Path, gvisor_archive: pathlib.
     version = (root / "VERSION").read_text().strip()
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?", version):
         raise BundleError("invalid package version")
-    lock = parse_lock((root / SOURCE_FILES["share/axern/gvisor.lock"]).read_text(), arch)
+    try:
+        upstream = gvisor_payload.UpstreamLock((root / SOURCE_FILES["share/axern/gvisor.lock"]).read_text())
+        lock = upstream.archive_identity(arch)
+    except gvisor_payload.PayloadError as error:
+        raise BundleError(str(error)) from error
     if not gvisor_archive.is_file() or gvisor_archive.is_symlink() or file_digest(gvisor_archive, "sha512") != lock["archive_sha512"]:
         raise BundleError("gVisor archive is missing or does not match the repository lock")
     output = output_dir / f"axern-runtime_{version}_linux_{arch}.tar.gz"

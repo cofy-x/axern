@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from decimal import Decimal, InvalidOperation
 
+from axern.control.common.v1 import common_pb2
+
 _DECIMAL_RE = re.compile(r"^\+?(\d+|\d*\.\d+)$")
 ResourceQuantity = str | int | float
 
@@ -78,3 +80,45 @@ def _scaled_decimal(name: str, value: str, scale: int) -> int:
     if quantity != quantity.to_integral_value():
         raise ValueError(f"{name} must resolve to a whole unit")
     return int(quantity)
+
+
+def resource_spec(
+    *,
+    request_cpu: ResourceQuantity = "",
+    request_memory: ResourceQuantity = "",
+    request_ephemeral_storage: ResourceQuantity = "",
+    limit_cpu: ResourceQuantity = "",
+    limit_memory: ResourceQuantity = "",
+    limit_ephemeral_storage: ResourceQuantity = "",
+) -> common_pb2.ResourceSpec | None:
+    request_cpu_milli = cpu_milli("request_cpu", request_cpu)
+    request_memory_bytes = memory_bytes("request_memory", request_memory)
+    request_ephemeral_storage_bytes = memory_bytes(
+        "request_ephemeral_storage", request_ephemeral_storage
+    )
+    limit_cpu_milli = cpu_milli("limit_cpu", limit_cpu)
+    limit_memory_bytes = memory_bytes("limit_memory", limit_memory)
+    limit_ephemeral_storage_bytes = memory_bytes(
+        "limit_ephemeral_storage", limit_ephemeral_storage
+    )
+
+    resources = common_pb2.ResourceSpec()
+    if (
+        request_cpu_milli > 0
+        or request_memory_bytes > 0
+        or request_ephemeral_storage_bytes > 0
+    ):
+        resources.requests.cpu_milli = request_cpu_milli
+        resources.requests.memory_bytes = request_memory_bytes
+        resources.requests.ephemeral_storage_bytes = request_ephemeral_storage_bytes
+    if (
+        limit_cpu_milli > 0
+        or limit_memory_bytes > 0
+        or limit_ephemeral_storage_bytes > 0
+    ):
+        resources.limits.cpu_milli = limit_cpu_milli
+        resources.limits.memory_bytes = limit_memory_bytes
+        resources.limits.ephemeral_storage_bytes = limit_ephemeral_storage_bytes
+    if not resources.HasField("requests") and not resources.HasField("limits"):
+        return None
+    return resources

@@ -548,12 +548,8 @@ export class AxernClient {
   async *readRunOutput(runId: string, options: ReadRunOutputOptions = {}): AsyncGenerator<Record<string, unknown>> {
     // Output is Allocation-local and may be unavailable after cleanup; callers
     // that need durable bytes must consume and persist them before then.
-    const response = await unary<Record<string, unknown>, { run?: Record<string, unknown> }>(
-      this.runControl,
-      "GetRun",
-      { run_id: required("runId", runId) },
-    );
-    const allocationId = String(response.run?.allocation_id ?? "");
+    const run = await this.getRun(required("runId", runId));
+    const allocationId = String(run?.allocation_id ?? "");
     if (allocationId === "") throw new Error(`run ${runId} output is not available yet`);
     let cursor = options.cursor ?? "";
     let retryDelayMs = 100;
@@ -578,11 +574,11 @@ export class AxernClient {
         const code = (error as { code?: number }).code;
         const startupNotFound = code === grpc.status.NOT_FOUND;
         if (!(options.follow ?? false) || (!transientReadError(error) && !startupNotFound)) {
-          throw mapRpcError(error, "read run output");
+          throw mapRpcError(error, "read run output", allocationId);
         }
         if (startupNotFound) {
           notFoundSince ||= Date.now();
-          if (Date.now() - notFoundSince >= 30_000) throw mapRpcError(error, "read run output");
+          if (Date.now() - notFoundSince >= 30_000) throw mapRpcError(error, "read run output", allocationId);
         }
       } finally {
         node.close();
@@ -593,6 +589,11 @@ export class AxernClient {
   }
 
   async getSealedOutputManifest(runId: string): Promise<SealedOutput[]> {
+    const { outputs } = await this.resolveSealedOutputManifest(runId);
+    return outputs;
+  }
+
+  private async resolveSealedOutputManifest(runId: string): Promise<{ allocationId: string; outputs: SealedOutput[] }> {
     const run = await this.getRun(runId);
     const allocationId = String(run.allocation_id ?? "");
     if (allocationId === "") throw new Error(`run ${runId} has no allocation`);
@@ -604,7 +605,7 @@ export class AxernClient {
         "GetSealedOutputManifest",
         { allocation_id: allocationId },
       );
-      return (response.outputs ?? []).map(sealedOutput);
+      return { allocationId, outputs: (response.outputs ?? []).map(sealedOutput) };
     } catch (error) {
       throw mapRpcError(error, "get sealed output manifest", allocationId);
     } finally {
@@ -613,13 +614,11 @@ export class AxernClient {
   }
 
   async downloadSealedOutput(runId: string, outputId: string, destination: Writable): Promise<SealedOutput> {
-    const outputs = await this.getSealedOutputManifest(runId);
+    const { allocationId, outputs } = await this.resolveSealedOutputManifest(runId);
     const selected = outputs.find((output) => output.outputId === outputId);
     if (selected === undefined || selected.status !== "available") {
       throw new Error(`sealed output ${outputId} is not available`);
     }
-    const run = await this.getRun(runId);
-    const allocationId = String(run.allocation_id ?? "");
     const NodeSandbox = serviceConstructor(["axern", "node", "sandbox", "v1", "NodeSandbox"]);
     const node = new NodeSandbox(this.endpoint, this.credentials, this.controlOptions);
     const stream = serverStream(node, "DownloadSealedOutput", { allocation_id: allocationId, output_id: outputId, offset: "0" });

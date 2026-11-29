@@ -600,7 +600,8 @@ def runtime_selection(root: pathlib.Path) -> tuple[str, dict]:
     arch = {'x86_64': 'amd64', 'aarch64': 'arm64'}.get(platform.machine())
     if arch is None:
         raise InstallError('unsupported gVisor host architecture')
-    upstream = gvisor_payload.upstream_lock(root / 'share/axern/gvisor.lock', arch)
+    lock = gvisor_payload.UpstreamLock((root / 'share/axern/gvisor.lock').read_text())
+    upstream = lock.archive_identity(arch)
     members = gvisor_payload.parse_selected((root / 'share/axern/gvisor-selected.lock.json').read_bytes(), arch, upstream)
     return arch, members
 

@@ -15,19 +15,19 @@ var imageLock string
 //go:embed assets/compose.yaml
 var Compose []byte
 
+//go:embed assets/images.list
+var imageInventory string
+
 func ImageReferences(version string) map[string]string {
 	tag := "v" + strings.TrimPrefix(strings.TrimSpace(version), "v")
 	if version == "dev" || strings.TrimSpace(version) == "" {
 		tag = "dev"
 	}
 	registry := "ghcr.io/cofy-x/axern/"
-	values := map[string]string{
-		"POSTGRES_IMAGE":        registry + "postgres:" + tag,
-		"REGISTRY_IMAGE":        registry + "registry:" + tag,
-		"CONTROLD_IMAGE":        registry + "controld:" + tag,
-		"TUNNELD_IMAGE":         registry + "tunneld:" + tag,
-		"GATEWAYD_IMAGE":        registry + "gatewayd:" + tag,
-		"NODE_ALL_IN_ONE_IMAGE": registry + "node-all-in-one:" + tag,
+	values := make(map[string]string)
+	for entry := range strings.FieldsSeq(imageInventory) {
+		key, name, _ := strings.Cut(entry, "=")
+		values[key] = registry + name + ":" + tag
 	}
 	for _, entry := range strings.Split(imageLock, ";") {
 		key, value, ok := strings.Cut(entry, "=")

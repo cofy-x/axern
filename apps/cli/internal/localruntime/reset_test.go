@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cofy-x/axern/apps/cli/internal/config"
+	"github.com/cofy-x/axern/sdk/go/clientconfig"
 )
 
 func TestResetRemovesRootOwnedDataWithLockedHelperImage(t *testing.T) {
@@ -46,7 +46,7 @@ func TestResetRemovesRootOwnedDataWithLockedHelperImage(t *testing.T) {
 	if got := runner.calls[1][:len(wantHelper)]; !reflect.DeepEqual(got, wantHelper) {
 		t.Fatalf("cleanup helper = %#v, want prefix %#v", runner.calls[1], wantHelper)
 	}
-	cfg, err := config.Load(manager.ConfigPath)
+	cfg, err := clientconfig.Load(manager.ConfigPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestResetKeepsContextWhenRootCleanupFails(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "remove root-owned local data") {
 		t.Fatalf("Reset() error = %v", err)
 	}
-	cfg, loadErr := config.Load(manager.ConfigPath)
+	cfg, loadErr := clientconfig.Load(manager.ConfigPath)
 	if loadErr != nil {
 		t.Fatal(loadErr)
 	}

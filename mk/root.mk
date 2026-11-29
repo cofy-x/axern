@@ -3,7 +3,7 @@
 		build test lint fmt clean protos proto-generate proto-generated-check agent-doc-check open-source-check release-check release-build verification-plan-contract post-merge-workflow-contract release-verification-contract verify-changed verify-changed-plan verify-fast-all verify-full verify-release controld-postgres-test axern-cli-build axern-cli-install axern-cli-check-architecture gatewayd-check-architecture imagemgr-check-architecture axern-cli-e2e axern-cli-image-ref-e2e bpfnetctl-build \
 		hermetic-dns-contract-check cli-e2e-environment-contract native-runtime-build native-runtime-check native-runtime-verify \
 		grafana-assets-check \
-		build-go test-go lint-go fmt-go sdk-go-test \
+		build-go test-go go-check-architecture lint-go fmt-go sdk-go-test \
 		build-ts test-ts lint-ts pack-ts sdk-typescript-verify docs-dev docs-build docs-check docs-verify docs-layout-check docs-assets docs-social-card \
 		build-py test-py lint-py sdk-python-verify sdk-go-verify sdk-artifacts sdk-artifact-verify sdk-release-verify sdk-contract-verify \
 		imagemgr-build imagemgr-test imagemgr-check-architecture
@@ -49,7 +49,7 @@ verify-changed-plan: ## Print change-selected fast and heavyweight verification 
 
 verify-fast-all: ## Run the complete host-safe source gate without Compose, kind, or privileged Linux
 	$(MAKE) agent-doc-check
-	$(MAKE) axern-cli-check-architecture gatewayd-check-architecture imagemgr-check-architecture axnoded-check-architecture
+	$(MAKE) go-check-architecture
 	$(MAKE) -C sdk/proto lint
 	$(MAKE) proto-generated-check
 	$(MAKE) lint
@@ -72,6 +72,7 @@ proto-generate: ## Regenerate committed Go, Python, and runtime-internal protobu
 	bash $(ROOTDIR)/scripts/proto-generate.sh
 
 proto-generated-check: ## Verify committed protobuf outputs match source contracts
+	bash $(ROOTDIR)/scripts/verification/proto-generated-check-test.sh
 	bash $(ROOTDIR)/scripts/proto-generated-check.sh
 
 clean: ## Remove root build artifacts
@@ -177,6 +178,8 @@ bpfnetctl-build: ## Build the bpfnet diagnostic CLI
 axern-cli-install: ## Build and install the product CLI into the active Go bin directory
 	bash $(ROOTDIR)/scripts/install-axern-cli.sh
 
+go-check-architecture: axern-cli-check-architecture controld-check-architecture gatewayd-check-architecture imagemgr-check-architecture axnoded-check-architecture ## Verify Go component package boundaries
+
 axern-cli-check-architecture: ## Verify product CLI package boundary constraints
 	bash $(ROOTDIR)/scripts/cli-architecture-check.sh
 
@@ -192,19 +195,21 @@ axern-cli-e2e: build-go ## Run the product CLI end-to-end verification
 axern-cli-image-ref-e2e: build-go ## Run the product CLI external image-ref smoke verification
 	bash $(ROOTDIR)/scripts/cli-e2e/axern-cli-image-ref-e2e.sh
 
-grafana-assets-check: ## Verify Helm Grafana assets match local Grafana assets
+grafana-assets-check: ## Verify provisioned Grafana dashboards, mount paths, and metric queries
 	bash $(ROOTDIR)/scripts/grafana-assets-check.sh
 
 test-go: sdk-go-test ## Run root Go tests
-	$(GO) test -tags=axern_contract ./apps/cli/... ./lib/go/grpcclient/... ./lib/go/networkpolicy/... ./lib/go/observability/...
+	$(GO) test -tags=axern_contract ./apps/cli/... github.com/cofy-x/axern/lib/go/... ./internal/proto/...
 	$(GO) -C control/controld test ./...
 	$(GO) -C gateway/gatewayd test ./...
 	$(MAKE) imagemgr-test
 	$(GO) -C runtime/egressd test ./...
 	$(GO) -C runtime/tunneld test ./...
 
+ROOT_GO_FORMAT_DIRS := apps/cli control/controld gateway/gatewayd internal/proto lib/go runtime/egressd runtime/imagemgr runtime/tunneld sdk/go
+
 fmt-go: ## Format root Go files
-	find apps/cli control/controld gateway/gatewayd lib/go runtime/egressd runtime/imagemgr runtime/tunneld sdk/go -name '*.go' -print | xargs gofmt -w
+	find $(ROOT_GO_FORMAT_DIRS) -name '*.go' -print | xargs gofmt -w
 
 imagemgr-build: ## Build the imagemgr daemon
 	mkdir -p bin
@@ -215,7 +220,7 @@ imagemgr-test: ## Check the standalone Linux dependency lock and run imagemgr te
 	$(GO) -C runtime/imagemgr test ./...
 
 lint-go: ## Ensure root Go files are formatted
-	test -z "$$(find apps/cli control/controld gateway/gatewayd lib/go runtime/egressd runtime/imagemgr runtime/tunneld sdk/go -name '*.go' -print | xargs gofmt -l)" || (echo "gofmt reported unformatted files" && exit 1)
+	test -z "$$(find $(ROOT_GO_FORMAT_DIRS) -name '*.go' -print | xargs gofmt -l)" || (echo "gofmt reported unformatted files" && exit 1)
 
 sdk-go-test: ## Test the standalone Go SDK module with its own dependency lock
 	GOWORK=off $(GO) -C sdk/go test -mod=readonly -tags=axern_contract ./...

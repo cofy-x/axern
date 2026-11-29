@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tunnelv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
+	"github.com/cofy-x/axern/sdk/go/tunnelstate"
 )
 
 type DoctorParams struct {
@@ -102,46 +103,24 @@ func (c Control) Doctor(ctx context.Context, params DoctorParams) (DoctorReport,
 	return report, nil
 }
 
-func (c Control) newestActiveSessionForAllocation(ctx context.Context, allocationID string) (*tunnelv1.TunnelSession, error) {
-	resp, err := c.List(ctx, ListParams{AllocationID: allocationID})
-	if err != nil {
-		return nil, err
-	}
-	for _, session := range resp.GetSessions() {
-		if session == nil {
-			continue
-		}
-		switch session.GetStatus() {
-		case tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_REVOKED,
-			tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_EXPIRED,
-			tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_FAILED:
-			continue
-		default:
-			return session, nil
-		}
-	}
-	return nil, nil
-}
-
 func applyEventSummary(report *DoctorReport, events []*tunnelv1.TunnelSessionEvent) {
 	if report == nil {
 		return
 	}
 	report.RecentEvents = summarizeEvents(events)
-	for _, event := range events {
-		eventType := event.GetEventType()
-		reason := strings.TrimSpace(event.GetReason())
-		switch eventType {
-		case tunnelv1.TunnelSessionEventType_TUNNEL_SESSION_EVENT_TYPE_CLIENT_CONNECTED:
-			report.ClientPeer = "connected"
-		case tunnelv1.TunnelSessionEventType_TUNNEL_SESSION_EVENT_TYPE_CLIENT_DISCONNECTED:
-			report.ClientPeer = "disconnected"
-			report.LastCloseReason = firstNonEmpty(reason, event.GetReasonCode().String())
-		case tunnelv1.TunnelSessionEventType_TUNNEL_SESSION_EVENT_TYPE_NODE_CONNECTED:
-			report.NodePeer = "connected"
-		case tunnelv1.TunnelSessionEventType_TUNNEL_SESSION_EVENT_TYPE_NODE_DISCONNECTED:
-			report.NodePeer = "disconnected"
-			report.LastCloseReason = firstNonEmpty(reason, event.GetReasonCode().String())
+	peers := tunnelstate.LatestPeers(events)
+	report.ClientPeer = string(peers.Client)
+	report.NodePeer = string(peers.Node)
+	if peers.Client == tunnelstate.Disconnected {
+		report.Problems = append(report.Problems, "client peer is disconnected")
+	}
+	if peers.Node == tunnelstate.Disconnected {
+		report.Problems = append(report.Problems, "node peer is disconnected")
+	}
+	if event := peers.LastDisconnect; event != nil {
+		report.LastCloseReason = strings.TrimSpace(event.GetReason())
+		if report.LastCloseReason == "" {
+			report.LastCloseReason = event.GetReasonCode().String()
 		}
 	}
 }
@@ -178,13 +157,4 @@ func probeTCP(target string, timeout time.Duration) bool {
 	}
 	_ = conn.Close()
 	return true
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return strings.TrimSpace(value)
-		}
-	}
-	return ""
 }

@@ -136,9 +136,7 @@ func waitForRunWatchSubscriber(t *testing.T, store *Store, want int) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		store.runWatches.mu.Lock()
-		got := len(store.runWatches.subscribers)
-		store.runWatches.mu.Unlock()
+		got := store.runWatches.SubscriberCount()
 		if got == want {
 			return
 		}

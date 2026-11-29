@@ -142,9 +142,10 @@ func TestForwardCreatesConnectsAndRevokes(t *testing.T) {
 
 func TestForwardWaitsForClientPeerBeforeConnectorStart(t *testing.T) {
 	client := &fakeTunnelClient{
-		eventsResp: &tunnelv1.ListTunnelSessionEventsResponse{Events: []*tunnelv1.TunnelSessionEvent{{
-			EventType: tunnelv1.TunnelSessionEventType_TUNNEL_SESSION_EVENT_TYPE_CLIENT_CONNECTED,
-		}}},
+		eventsResp: &tunnelv1.ListTunnelSessionEventsResponse{Events: []*tunnelv1.TunnelSessionEvent{
+			{EventType: tunnelv1.TunnelSessionEventType_TUNNEL_SESSION_EVENT_TYPE_CLIENT_CONNECTED},
+			{EventType: tunnelv1.TunnelSessionEventType_TUNNEL_SESSION_EVENT_TYPE_CLIENT_DISCONNECTED},
+		}},
 	}
 	started := false
 	err := New(client).Forward(context.Background(), ForwardParams{
@@ -173,33 +174,47 @@ func TestForwardWaitsForClientPeerBeforeConnectorStart(t *testing.T) {
 }
 
 func TestForwardDoesNotStartForegroundTaskWhenClientPeerMissing(t *testing.T) {
-	client := &fakeTunnelClient{}
-	started := false
-	err := New(client).Forward(context.Background(), ForwardParams{
-		AllocationID:          "alloc-1",
-		LocalTarget:           "127.0.0.1:8080",
-		TTL:                   time.Hour,
-		WaitReady:             true,
-		ReadyTimeout:          30 * time.Second,
-		DisableRenew:          true,
-		ConnectorReadyTimeout: time.Millisecond,
-		Connector:             ConnectorConfig{MaxStreams: 32},
-		ConnectorRunner: func(ctx context.Context, _ *tunnelv1.TunnelSession, _, _ string, _ RelayDialConfig, _ ConnectorConfig) error {
-			<-ctx.Done()
-			return nil
-		},
-		OnConnectorStart: func(ForwardSession) error {
-			started = true
-			return nil
-		},
-	})
-	if err == nil {
-		t.Fatalf("Forward returned nil error")
-	}
-	if started {
-		t.Fatalf("OnConnectorStart was called before client peer connected")
-	}
-	if client.revoked == nil || client.revoked.GetSessionID() != "tun-1" {
-		t.Fatalf("missing revoke after connector ready failure: %+v", client.revoked)
+	for _, tc := range []struct {
+		name   string
+		events []*tunnelv1.TunnelSessionEvent
+	}{
+		{"missing", nil},
+		{"disconnected", []*tunnelv1.TunnelSessionEvent{
+			{EventType: tunnelv1.TunnelSessionEventType_TUNNEL_SESSION_EVENT_TYPE_NODE_CONNECTED},
+			{EventType: tunnelv1.TunnelSessionEventType_TUNNEL_SESSION_EVENT_TYPE_CLIENT_DISCONNECTED},
+			{EventType: tunnelv1.TunnelSessionEventType_TUNNEL_SESSION_EVENT_TYPE_CLIENT_CONNECTED},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &fakeTunnelClient{eventsResp: &tunnelv1.ListTunnelSessionEventsResponse{Events: tc.events}}
+			started := false
+			err := New(client).Forward(context.Background(), ForwardParams{
+				AllocationID:          "alloc-1",
+				LocalTarget:           "127.0.0.1:8080",
+				TTL:                   time.Hour,
+				WaitReady:             true,
+				ReadyTimeout:          30 * time.Second,
+				DisableRenew:          true,
+				ConnectorReadyTimeout: time.Millisecond,
+				Connector:             ConnectorConfig{MaxStreams: 32},
+				ConnectorRunner: func(ctx context.Context, _ *tunnelv1.TunnelSession, _, _ string, _ RelayDialConfig, _ ConnectorConfig) error {
+					<-ctx.Done()
+					return nil
+				},
+				OnConnectorStart: func(ForwardSession) error {
+					started = true
+					return nil
+				},
+			})
+			if err == nil {
+				t.Fatalf("Forward returned nil error")
+			}
+			if started {
+				t.Fatalf("OnConnectorStart was called before client peer connected")
+			}
+			if client.revoked == nil || client.revoked.GetSessionID() != "tun-1" {
+				t.Fatalf("missing revoke after connector ready failure: %+v", client.revoked)
+			}
+		})
 	}
 }

@@ -15,7 +15,7 @@ import (
 	capabilitycontract "github.com/cofy-x/axern/lib/go/nodecapability"
 	sdkobs "github.com/cofy-x/axern/lib/go/observability"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
-	tunnelv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
+	"github.com/cofy-x/axern/sdk/go/tunnelstate"
 	"go.opentelemetry.io/otel/attribute"
 	otelcodes "go.opentelemetry.io/otel/codes"
 	"google.golang.org/grpc/codes"
@@ -359,10 +359,7 @@ func (s *Server) ReportTunnelSessionStatus(ctx context.Context, req *controlnode
 	if session == nil {
 		return nil, grpcstatus.Error(codes.FailedPrecondition, "tunnel session status is unavailable")
 	}
-	switch session.GetStatus() {
-	case tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_REVOKED,
-		tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_EXPIRED,
-		tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_FAILED:
+	if tunnelstate.IsTerminal(session.GetStatus()) {
 		return nil, grpcstatus.Error(codes.FailedPrecondition, "tunnel session is terminal")
 	}
 	return &controlnodev1.ReportTunnelSessionStatusResponse{}, nil

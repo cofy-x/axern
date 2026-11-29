@@ -2,7 +2,7 @@
 
 ## Decision
 
-The Axern documentation site presents the product as a self-hosted execution platform for AI agents, following the [single-host direction](single-host-agent-serving.md). Its visual language is technical, direct, and product-specific: strong monospace typography, square geometry, restrained color, real code, and observable runtime behavior. Planned serving and Workspace capabilities must remain visibly distinct from working examples and current guarantees.
+The Axern documentation site presents the product as a self-hosted execution platform for AI agents, following the [single-host direction](single-host-agent-serving.md). Its visual language is technical, direct, and product-specific: strong monospace typography, square geometry, restrained color, real code, and observable runtime behavior. The installation and Workspace guides own their prerequisites and support status. Homepage guide cards read localized titles and summaries from those entries at build time, so a change to a guide also updates its entry point.
 
 ## Design Contract
 

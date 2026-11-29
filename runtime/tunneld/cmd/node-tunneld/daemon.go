@@ -13,6 +13,7 @@ import (
 	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
 	nodetunnelv1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/node/tunnel/v1"
 	tunnelcontrolv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
+	"github.com/cofy-x/axern/sdk/go/tunnelstate"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
 )
@@ -98,7 +99,7 @@ func (d *daemon) watch(ctx context.Context, revision int64) (int64, error) {
 		}
 		for _, item := range resp.GetSessions() {
 			if item.GetSession() != nil {
-				if terminal(item.GetSession().GetStatus()) {
+				if tunnelstate.IsTerminal(item.GetSession().GetStatus()) {
 					d.stopSession(item.GetSession().GetSessionID())
 					continue
 				}
@@ -197,16 +198,5 @@ func (d *daemon) stopSession(sessionID string) {
 	if cancel := d.running[sessionID]; cancel != nil {
 		cancel()
 		delete(d.running, sessionID)
-	}
-}
-
-func terminal(status tunnelcontrolv1.TunnelSessionStatus) bool {
-	switch status {
-	case tunnelcontrolv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_REVOKED,
-		tunnelcontrolv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_EXPIRED,
-		tunnelcontrolv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_FAILED:
-		return true
-	default:
-		return false
 	}
 }

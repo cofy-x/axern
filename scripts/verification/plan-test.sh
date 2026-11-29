@@ -33,6 +33,10 @@ assert_plan classifier-test scripts/verification/plan-test.sh verify-fast-all,re
 assert_plan release-workflow .github/workflows/release.yml verify-fast-all,release-contract true true
 assert_plan post-merge-workflow .github/workflows/post-merge-full.yml verify-fast-all,release-contract true true
 assert_plan ci-workflow .github/workflows/ci.yml verify-fast-all,release-contract true true
+assert_plan image-inventory apps/cli/internal/localbundle/assets/images.list go,release-contract false true
+assert_plan grafana-dashboard deploy/helm/axern/files/grafana/dashboards/axern-core.json verify-fast-all,release-contract true true
+assert_plan grafana-check scripts/grafana-assets-check.sh verify-fast-all,release-contract true true
+assert_plan helm-observability-check scripts/helm-observability-contract-check.sh verify-fast-all,release-contract true true
 assert_plan build-cache scripts/dev-env/docker-build-cache.sh verify-fast-all,release-contract true true
 assert_plan full-gate scripts/verify-all.sh verify-fast-all,release-contract true true
 assert_plan release-gate scripts/verify-release.sh verify-fast-all,release-contract true true
@@ -108,6 +112,16 @@ done
 # a planner which prints the right scope but runs SDK or Docker checks anyway.
 make() { printf 'mock_make=%s\n' "$*"; }
 export -f make
+printf '%s\n' runtime/axnoded/internal/service/service.go >"${work_dir}/go.paths"
+"${PLAN}" --paths-file "${work_dir}/go.paths" >"${work_dir}/go.out"
+grep -Fxq 'mock_make=axnoded-check-architecture' "${work_dir}/go.out"
+printf '%s\n' control/controld/internal/postgres/store.go >>"${work_dir}/go.paths"
+"${PLAN}" --paths-file "${work_dir}/go.paths" >"${work_dir}/go.out"
+grep -Fxq 'mock_make=go-check-architecture' "${work_dir}/go.out"
+if grep -Fxq 'mock_make=axnoded-check-architecture' "${work_dir}/go.out"; then
+  echo 'node boundary check ran twice' >&2
+  exit 1
+fi
 printf '%s\n' images/agents/build.py >"${work_dir}/agent-execution.paths"
 "${PLAN}" --paths-file "${work_dir}/agent-execution.paths" >"${work_dir}/agent-execution.out"
 grep -Fx 'mock_make=agent-images-check' "${work_dir}/agent-execution.out" >/dev/null

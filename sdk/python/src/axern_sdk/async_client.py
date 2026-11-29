@@ -11,7 +11,6 @@ from typing import Awaitable, BinaryIO, TypeVar
 import grpc
 from google.protobuf import duration_pb2
 
-from axern.control.common.v1 import common_pb2
 from axern.control.environment.v1 import environment_pb2, environment_pb2_grpc
 from axern.control.run.v1 import run_pb2, run_pb2_grpc
 from axern.control.workspace.v1 import workspace_pb2, workspace_pb2_grpc
@@ -20,15 +19,12 @@ from axern.control.tunnel.v1 import tunnel_pb2, tunnel_pb2_grpc
 from axern_sdk._internal.channel import async_control_channel
 from axern_sdk._internal.errors import sandbox_rpc_error
 from axern_sdk._internal.resources import ResourceQuantity
-from axern_sdk._internal.specs import environment_spec, execution_projections
+from axern_sdk._internal.specs import environment_spec, execution_projections, run_request
 from axern_sdk.context import load_context
 from axern_sdk.errors import SandboxLifecycleError, SandboxTimeoutError
 from axern_sdk.network_policy import NetworkPolicy
 from axern_sdk.client import (
     DEFAULT_ENDPOINT,
-    _declared_output_protos,
-    _extension_capability_requirements,
-    _resource_spec,
     _run_is_terminal,
     _is_transient_stream_code,
     _STREAM_RETRY_MAX_SECONDS,
@@ -474,55 +470,34 @@ class AsyncAxernClient:
         labels: dict[str, str] | None = None,
         timeout: float | None = 120.0,
     ) -> run_pb2.Run:
-        image_mount_protos, secret_env_protos, secret_file_protos = (
-            execution_projections(
-                image_mounts=image_mounts,
-                secret_env=secret_env,
-                secret_files=secret_files,
-            )
+        mounts, env_projections, file_projections = execution_projections(
+            image_mounts=image_mounts, secret_env=secret_env, secret_files=secret_files
         )
         response = await _control_rpc(
             "create run",
             self.runs.SubmitRun(
-                run_pb2.CreateRunRequest(
-                    namespace=namespace,
+                run_request(
                     environment_id=environment_id,
                     workspace_id=workspace_id,
-                    config=common_pb2.ExecutionConfig(
-                        argv=list(argv or []),
-                        env=dict(env or {}),
-                        cwd=cwd,
-                        primary_user=(
-                            common_pb2.PrimaryUser(uid=primary_user.uid, gid=primary_user.gid)
-                            if primary_user is not None else None
-                        ),
-                        network=(
-                            common_pb2.NetworkSpec(
-                                egress_policy=network_policy._to_proto()
-                            )
-                            if network_policy is not None
-                            else None
-                        ),
-                        resources=_resource_spec(
-                            request_cpu=request_cpu,
-                            request_memory=request_memory,
-                            request_ephemeral_storage=request_ephemeral_storage,
-                            limit_cpu=limit_cpu,
-                            limit_memory=limit_memory,
-                            limit_ephemeral_storage=limit_ephemeral_storage,
-                        ),
-                        extension_capability_requirements=_extension_capability_requirements(
-                            extension_capabilities
-                        ),
-                        image_mounts=image_mount_protos,
-                        secret_env=secret_env_protos,
-                        secret_files=secret_file_protos,
-                        declared_outputs=_declared_output_protos(declared_outputs),
-                        rootfs_snapshot=(
-                            common_pb2.RootfsSnapshot() if rootfs_snapshot else None
-                        ),
-                    ),
-                    labels=dict(labels or {}),
+                    argv=argv,
+                    namespace=namespace,
+                    env=env,
+                    cwd=cwd,
+                    network_policy=network_policy,
+                    request_cpu=request_cpu,
+                    request_memory=request_memory,
+                    request_ephemeral_storage=request_ephemeral_storage,
+                    limit_cpu=limit_cpu,
+                    limit_memory=limit_memory,
+                    limit_ephemeral_storage=limit_ephemeral_storage,
+                    extension_capabilities=extension_capabilities,
+                    image_mounts=mounts,
+                    secret_env=env_projections,
+                    secret_files=file_projections,
+                    declared_outputs=declared_outputs,
+                    rootfs_snapshot=rootfs_snapshot,
+                    primary_user=primary_user,
+                    labels=labels,
                 ),
                 timeout=timeout,
             ),
@@ -568,6 +543,12 @@ class AsyncAxernClient:
         *,
         timeout: float | None = 30.0,
     ) -> list[SealedOutput]:
+        _, outputs = await self._resolve_sealed_output_manifest(run_id, timeout)
+        return outputs
+
+    async def _resolve_sealed_output_manifest(
+        self, run_id: str, timeout: float | None
+    ) -> tuple[str, list[SealedOutput]]:
         run = await self.get_run(run_id, timeout=timeout)
         if not run.allocation_id:
             raise RuntimeError(f"run {run_id} has no allocation")
@@ -583,7 +564,7 @@ class AsyncAxernClient:
             ),
             allocation_id=run.allocation_id,
         )
-        return [_sealed_output(value) for value in response.outputs]
+        return run.allocation_id, [_sealed_output(value) for value in response.outputs]
 
     async def get_run(
         self, run_id: str, *, timeout: float | None = 30.0
@@ -665,18 +646,17 @@ class AsyncAxernClient:
     ) -> SealedOutput:
         if offset < 0:
             raise ValueError("offset must be non-negative")
-        outputs = await self.get_sealed_output_manifest(run_id, timeout=timeout)
+        allocation_id, outputs = await self._resolve_sealed_output_manifest(run_id, timeout)
         selected = next(
             (value for value in outputs if value.output_id == output_id), None
         )
         if selected is None or selected.status != "available":
             raise RuntimeError(f"sealed output {output_id} is not available")
-        run = await self.get_run(run_id, timeout=timeout)
         channel = self._channel
         assert channel is not None
         call = node_pb2_grpc.NodeSandboxStub(channel).DownloadSealedOutput(
             node_pb2.DownloadSealedOutputRequest(
-                allocation_id=run.allocation_id, output_id=output_id, offset=offset
+                allocation_id=allocation_id, output_id=output_id, offset=offset
             ),
             timeout=timeout,
         )
@@ -696,7 +676,7 @@ class AsyncAxernClient:
             raise sandbox_rpc_error(
                 exc,
                 operation="download sealed output",
-                allocation_id=run.allocation_id,
+                allocation_id=allocation_id,
             ) from exc
         finally:
             call.cancel()

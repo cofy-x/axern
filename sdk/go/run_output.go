@@ -25,29 +25,27 @@ type RunOutputEvent struct {
 }
 
 type RunOutput struct {
-	stream nodesandboxv1.NodeSandbox_ReadOutputClient
+	allocationID string
+	stream       nodesandboxv1.NodeSandbox_ReadOutputClient
 }
 
 // ReadRunOutput reads Allocation-local stdout and stderr, including the bounded
 // snapshot retained until Run.OutputExpiresAt after runtime cleanup. Node-disk
 // loss is not recoverable; callers own durable publication.
 func (c *Client) ReadRunOutput(ctx context.Context, runID string, options RunOutputOptions) (*RunOutput, error) {
-	if runID == "" {
-		return nil, requiredError("run_id")
-	}
-	response, err := c.runs.GetRun(ctx, &runv1.GetRunRequest{RunID: runID})
+	run, err := c.getRun(ctx, runID, "get run output")
 	if err != nil {
-		return nil, mapRPCError(err, "get run output", runID)
+		return nil, err
 	}
-	allocationID := response.GetRun().GetAllocationID()
+	allocationID := run.GetAllocationID()
 	if allocationID == "" {
 		return nil, fmt.Errorf("run %s output is not available yet", runID)
 	}
 	stream, err := c.nodes.ReadOutput(ctx, &nodesandboxv1.ReadOutputRequest{AllocationID: allocationID, Cursor: options.Cursor, Follow: options.Follow})
 	if err != nil {
-		return nil, mapRPCError(err, "read run output", "")
+		return nil, mapRPCError(err, "read run output", allocationID)
 	}
-	return &RunOutput{stream: stream}, nil
+	return &RunOutput{stream: stream, allocationID: allocationID}, nil
 }
 
 type RunWatch struct {
@@ -63,7 +61,7 @@ func (c *Client) WatchRun(ctx context.Context, runID string, afterVersion int64)
 	}
 	stream, err := c.runs.WatchRun(ctx, &runv1.WatchRunRequest{RunID: runID, AfterVersion: afterVersion})
 	if err != nil {
-		return nil, mapRPCError(err, "watch run", runID)
+		return nil, mapRPCError(err, "watch run", "")
 	}
 	return &RunWatch{stream: stream}, nil
 }
@@ -91,7 +89,7 @@ func (s *RunOutput) Recv() (RunOutputEvent, error) {
 		if errors.Is(err, io.EOF) {
 			return RunOutputEvent{}, io.EOF
 		}
-		return RunOutputEvent{}, mapRPCError(err, "read run output", "")
+		return RunOutputEvent{}, mapRPCError(err, "read run output", s.allocationID)
 	}
 	stream := ""
 	switch response.GetStream() {

@@ -77,13 +77,21 @@ func runConnectorOnce(ctx context.Context, session *tunnelcontrolv1.TunnelSessio
 	if target == "" {
 		return fmt.Errorf("tunnel session %s has no client relay target", session.GetSessionID())
 	}
-	stream, closer, err := dialer(ctx, target, cfg)
+	attempt, cancel := context.WithCancel(ctx)
+	stream, closer, err := dialer(attempt, target, cfg)
 	if err != nil {
+		cancel()
 		return err
 	}
-	if closer != nil {
-		defer closer.Close()
-	}
+	c := &connector{stream: stream, localTarget: localTarget, conns: make(map[uint64]net.Conn), config: connectorCfg}
+	defer func() {
+		cancel()
+		if closer != nil {
+			_ = closer.Close()
+		}
+		c.closeAll()
+		c.workers.Wait()
+	}()
 	if err := stream.Send(&tunnelv1.TunnelFrame{Payload: &tunnelv1.TunnelFrame_PeerOpen{PeerOpen: &tunnelv1.PeerOpen{
 		SessionID: session.GetSessionID(),
 		PeerKind:  tunnelcontrolv1.TunnelPeerKind_TUNNEL_PEER_KIND_CLIENT,
@@ -91,12 +99,12 @@ func runConnectorOnce(ctx context.Context, session *tunnelcontrolv1.TunnelSessio
 	}}}); err != nil {
 		return err
 	}
-	c := &connector{stream: stream, localTarget: localTarget, conns: make(map[uint64]net.Conn), config: connectorCfg}
 	c.lastSeen.Store(time.Now())
-	return c.run(ctx)
+	return c.run(attempt)
 }
 
 type connector struct {
+	workers     sync.WaitGroup
 	stream      RelayPeerStream
 	localTarget string
 	writeMu     sync.Mutex
@@ -107,9 +115,8 @@ type connector struct {
 }
 
 func (c *connector) run(ctx context.Context) error {
-	defer c.closeAll()
 	errCh := make(chan error, 2)
-	go func() {
+	c.workers.Go(func() {
 		for {
 			frame, err := c.stream.Recv()
 			if err != nil {
@@ -119,8 +126,8 @@ func (c *connector) run(ctx context.Context) error {
 			c.lastSeen.Store(time.Now())
 			c.handleFrame(ctx, frame)
 		}
-	}()
-	go func() { errCh <- c.heartbeatLoop(ctx) }()
+	})
+	c.workers.Go(func() { errCh <- c.heartbeatLoop(ctx) })
 	select {
 	case <-ctx.Done():
 		return nil

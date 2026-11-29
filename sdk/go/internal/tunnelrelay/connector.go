@@ -67,12 +67,14 @@ func RunConnector(ctx context.Context, config ConnectorConfig) error {
 }
 
 func runOnce(ctx context.Context, target string, config ConnectorConfig) error {
-	conn, err := dialRelay(ctx, target, config)
+	attempt, cancel := context.WithCancel(ctx)
+	defer cancel()
+	conn, err := dialRelay(attempt, target, config)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	stream, err := tunnelv1.NewTunnelRelayClient(conn).ConnectPeer(ctx)
+	stream, err := tunnelv1.NewTunnelRelayClient(conn).ConnectPeer(attempt)
 	if err != nil {
 		return err
 	}
@@ -83,11 +85,16 @@ func runOnce(ctx context.Context, target string, config ConnectorConfig) error {
 	}}}); err != nil {
 		return err
 	}
-	return newSession(stream, config.LocalTarget, sessionConfig{
+	session := newSession(stream, config.LocalTarget, sessionConfig{
 		PingInterval: config.PingInterval,
 		DialTimeout:  config.DialTimeout,
 		MaxStreams:   config.MaxStreams,
-	}).run(ctx)
+	})
+	defer func() {
+		cancel()
+		session.workers.Wait()
+	}()
+	return session.run(attempt)
 }
 
 func dialRelay(ctx context.Context, target string, config ConnectorConfig) (*grpc.ClientConn, error) {

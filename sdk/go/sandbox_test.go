@@ -677,6 +677,7 @@ type fakeAxernServer struct {
 	deletedEnvironment     bool
 	tunnelAllocationID     string
 	tunnelRemotePort       int32
+	tunnelEvents           []*tunnelcontrolv1.TunnelSessionEvent
 	getTunnel              func(context.Context) error
 	revokeTunnel           func(context.Context, string) error
 	revokedTunnelSessionID string
@@ -779,6 +780,9 @@ func (f *fakeAxernServer) GetTunnelSession(ctx context.Context, _ *tunnelcontrol
 }
 
 func (f *fakeAxernServer) ListTunnelSessionEvents(context.Context, *tunnelcontrolv1.ListTunnelSessionEventsRequest) (*tunnelcontrolv1.ListTunnelSessionEventsResponse, error) {
+	if f.tunnelEvents != nil {
+		return &tunnelcontrolv1.ListTunnelSessionEventsResponse{Events: f.tunnelEvents}, nil
+	}
 	return &tunnelcontrolv1.ListTunnelSessionEventsResponse{
 		Events: []*tunnelcontrolv1.TunnelSessionEvent{
 			{

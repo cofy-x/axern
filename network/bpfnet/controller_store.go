@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	internaldataplane "github.com/cofy-x/axern/network/bpfnet/internal/dataplane"
 )
 
 func (c *Controller) Status() (Status, error) {
@@ -46,7 +48,7 @@ func readJSONFile(path string, value interface{}) error {
 }
 
 func (c *Controller) failedState(uplinks []string, attachErr error) DataplaneState {
-	tcProbeErr, reconcileErr := splitAttachError(attachErr)
+	tcProbeErr, reconcileErr := internaldataplane.SplitAttachError(attachErr)
 	return DataplaneState{
 		Mode:               ModeAttachFailed,
 		IPRange:            c.ipRange,

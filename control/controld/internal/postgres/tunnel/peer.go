@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tunnelv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
+	"github.com/cofy-x/axern/sdk/go/tunnelstate"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
 )
@@ -22,7 +23,7 @@ func (s *Store) ValidatePeer(ctx context.Context, sessionID string, kind tunnelv
 	if !active {
 		return nil, grpcstatus.Error(codes.PermissionDenied, "Node identity is not active")
 	}
-	if terminal(session.GetStatus()) {
+	if tunnelstate.IsTerminal(session.GetStatus()) {
 		return nil, grpcstatus.Error(codes.PermissionDenied, "tunnel session is not active")
 	}
 	if !now.UTC().Before(session.GetExpiresAt().AsTime()) {

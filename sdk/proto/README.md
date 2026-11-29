@@ -33,4 +33,4 @@ The breaking check guards public/shared contracts. Repo-internal `axern/private/
 
 Environment deletion physically removes the reusable Environment resource. Each admitted Run carries its immutable normalized and resolved Environment snapshots, so node creation and recovery never use a deleted source row or a compatibility tombstone.
 
-The root `protos` target regenerates committed Go stubs, Python SDK protobuf modules for non-private shared contracts, and runtime-internal axnoded protobuf outputs. `proto-generated-check` reruns generation and fails when committed generated outputs drift from source contracts. TypeScript packages copy public protobuf sources during SDK build.
+The root `protos` target regenerates committed Go stubs, Python SDK protobuf modules for non-private shared contracts, and runtime-internal axnoded protobuf outputs. `proto-generated-check` regenerates an isolated copy of the current working sources, including local changes. It reports generated files that differ, are missing, or are obsolete. TypeScript packages copy public protobuf sources during SDK build.

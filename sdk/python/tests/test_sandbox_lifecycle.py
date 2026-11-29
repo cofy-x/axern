@@ -12,6 +12,7 @@ from unittest import mock
 
 import grpc
 
+from axern.control.tunnel.v1 import tunnel_pb2
 from axern_sdk import (
     AsyncAxernClient,
     AsyncSandbox,
@@ -30,8 +31,20 @@ from axern_sdk import (
     SecretFile,
 )
 import axern_sdk.client as client_module
-from axern_sdk.client import _resource_spec
+from axern_sdk._internal.resources import resource_spec
 from fakes import _AsyncFakeClient, _FakeClient, _FakeConnector
+
+
+def tunnel_peer_observations() -> list[list[tunnel_pb2.TunnelSessionEvent]]:
+    fixture = Path(__file__).resolve().parents[2] / "contracts/v1/tunnel_peer_events.json"
+    observations = json.loads(fixture.read_text())
+    return [
+        [
+            tunnel_pb2.TunnelSessionEvent(event_type=tunnel_pb2.TunnelSessionEventType.Value(name))
+            for name in observations[state]
+        ]
+        for state in ("disconnected", "reconnected")
+    ]
 
 
 class SharedCleanupContractTest(unittest.IsolatedAsyncioTestCase):
@@ -83,6 +96,13 @@ class SharedCleanupContractTest(unittest.IsolatedAsyncioTestCase):
 
 
 class SandboxTest(unittest.TestCase):
+    def test_start_waits_for_tunnel_client_reconnect(self) -> None:
+        client = _FakeClient()
+        with mock.patch.object(client, "list_tunnel_events", side_effect=tunnel_peer_observations()) as events:
+            with Sandbox(client=client, image="python", upstream="localhost:8080", _connector_factory=_FakeConnector) as sandbox:
+                self.assertEqual(sandbox.tunnel_session_id, "tun-1")
+                self.assertEqual(events.call_args_list, [mock.call("tun-1", limit=50)] * 2)
+
     def test_run_backed_sandbox_opens_tunnel_and_cleans_up(self) -> None:
         client = _FakeClient()
         connectors: list[_FakeConnector] = []
@@ -232,10 +252,10 @@ class SandboxTest(unittest.TestCase):
         ):
             with self.subTest(kwargs=kwargs):
                 with self.assertRaises(ValueError):
-                    _resource_spec(**kwargs)
+                    resource_spec(**kwargs)
 
     def test_resource_spec_parses_friendly_values(self) -> None:
-        resources = _resource_spec(
+        resources = resource_spec(
             request_cpu=0.5,
             request_memory="128Mi",
             request_ephemeral_storage="256Mi",
@@ -365,6 +385,13 @@ class SandboxTest(unittest.TestCase):
 
 
 class AsyncSandboxTest(unittest.IsolatedAsyncioTestCase):
+    async def test_start_waits_for_tunnel_client_reconnect(self) -> None:
+        client = _AsyncFakeClient()
+        with mock.patch.object(client, "list_tunnel_events", side_effect=tunnel_peer_observations()) as events:
+            async with AsyncSandbox(client=client, image="python", upstream="localhost:8080", _connector_factory=_FakeConnector) as sandbox:
+                self.assertEqual(sandbox.tunnel_session_id, "tun-1")
+                self.assertEqual(events.await_args_list, [mock.call("tun-1", limit=50)] * 2)
+
     async def test_close_recovers_lost_environment_delete_acknowledgement(self) -> None:
         client = _AsyncFakeClient()
         sandbox = AsyncSandbox(client=client, image="python")

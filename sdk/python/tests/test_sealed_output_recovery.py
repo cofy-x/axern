@@ -1,4 +1,6 @@
 """Recover results over a loopback gRPC fixture exposing only read operations."""
+import asyncio
+from io import BytesIO
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -14,7 +16,7 @@ import grpc
 
 from axern.control.run.v1 import run_pb2, run_pb2_grpc
 from axern.node.sandbox.v1 import node_pb2, node_pb2_grpc
-from axern_sdk import AxernClient
+from axern_sdk import AsyncAxernClient, AxernClient
 
 
 SDK = Path(__file__).resolve().parents[1]
@@ -23,8 +25,10 @@ DATA = b"verified worker result"
 
 class OutputServer(run_pb2_grpc.RunControlServicer, node_pb2_grpc.NodeSandboxServicer):
     mode = "ok"
+    run_lookups = 0
 
     def GetRun(self, request, context):
+        self.run_lookups += 1
         if request.run_id != "run-a":
             context.abort(grpc.StatusCode.NOT_FOUND, "unknown run")
         return run_pb2.GetRunResponse(run=run_pb2.Run(id="run-a", allocation_id="alloc-a"))
@@ -87,6 +91,24 @@ class OutputRecoveryTest(unittest.TestCase):
                 self.assertEqual(list(self.target.parent.iterdir()), [])
         self.fixture.mode = "ok"
         self.assertEqual(self.recover().returncode, 0)
+
+    def test_download_resolves_one_allocation_for_manifest_and_bytes(self):
+        client = AxernClient(self.endpoint, proxy_mode="direct")
+        self.addCleanup(client.close)
+        sink = BytesIO()
+        client.download_sealed_output("run-a", "out-a", sink)
+        self.assertEqual(sink.getvalue(), DATA)
+        self.assertEqual(self.fixture.run_lookups, 1)
+
+    def test_async_download_resolves_one_allocation_for_manifest_and_bytes(self):
+        async def download():
+            async with AsyncAxernClient(self.endpoint, proxy_mode="direct") as client:
+                sink = BytesIO()
+                await client.download_sealed_output("run-a", "out-a", sink)
+                return sink.getvalue()
+
+        self.assertEqual(asyncio.run(download()), DATA)
+        self.assertEqual(self.fixture.run_lookups, 1)
 
     def test_full_download_requires_acknowledged_sink_writes(self):
         client = AxernClient(self.endpoint, proxy_mode="direct")

@@ -12,6 +12,9 @@ import type { GatewayTransportOptions } from "./relay.js";
 import { parseTcpTarget } from "./target.js";
 import type { CreateTunnelSessionResult, TunnelSession } from "./types.js";
 
+const clientConnected = 6;
+const clientDisconnected = 7;
+
 const defaultProxyPort = 8786;
 const defaultTtlSeconds = 300;
 const defaultReadyTimeoutMs = 30_000;
@@ -131,8 +134,11 @@ async function waitClientConnected(control: TunnelControl, sessionId: string, ti
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const events = await control.listEvents(sessionId, 30);
-    if (events.some((event) => Number(event.event_type ?? 0) === 6)) {
-      return;
+    // ListTunnelSessionEvents returns newest first.
+    for (const event of events) {
+      const type = Number(event.event_type);
+      if (type === clientConnected) return;
+      if (type === clientDisconnected) break;
     }
     await sleep(500);
   }

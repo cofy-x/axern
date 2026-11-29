@@ -20,14 +20,14 @@ import (
 	sshcmd "github.com/cofy-x/axern/apps/cli/internal/commands/ssh"
 	tunnelcmd "github.com/cofy-x/axern/apps/cli/internal/commands/tunnel"
 	workspacecmd "github.com/cofy-x/axern/apps/cli/internal/commands/workspace"
-	"github.com/cofy-x/axern/apps/cli/internal/config"
+	"github.com/cofy-x/axern/sdk/go/clientconfig"
 	"github.com/spf13/cobra"
 )
 
 func New(version string) *cobra.Command {
 	configPath := os.Getenv("AXERN_CONFIG")
 	if configPath == "" {
-		configPath = config.DefaultPath()
+		configPath = clientconfig.DefaultPath()
 	}
 	options := &command.Options{ConfigPath: configPath, Output: "table"}
 	root := &cobra.Command{

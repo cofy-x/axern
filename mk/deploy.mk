@@ -136,7 +136,7 @@ helm-lint: helm-contract-check ## Lint the Axern Helm chart
 		--set-string 'node.memorySystemReserveBytes=$(AXERN_HELM_CONTRACT_MEMORY_SYSTEM_RESERVE_BYTES)' \
 		--set-string 'node.enrollment.existingSecret=enrollment-token' --set-string 'node.enrollment.nodes[0].nodeName=test-node' --set-string 'node.enrollment.nodes[0].nodeID=test-identity'
 
-helm-contract-check: ## Verify Helm values preserve runtime argument contracts
+helm-contract-check: grafana-assets-check ## Verify Helm chart deployment and observability contracts
 	bash $(ROOTDIR)/scripts/helm-identity-contract-check.sh
 	bash $(ROOTDIR)/scripts/helm-observability-contract-check.sh
 	@for component in postgres; do \

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
-	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
 	nodesandboxv1 "github.com/cofy-x/axern/sdk/go/gen/axern/node/sandbox/v1"
 )
 
@@ -31,9 +30,13 @@ func (c *Client) GetSealedOutputManifest(ctx context.Context, runID string) ([]S
 	if err != nil {
 		return nil, err
 	}
+	return c.sealedOutputManifest(ctx, allocationID)
+}
+
+func (c *Client) sealedOutputManifest(ctx context.Context, allocationID string) ([]SealedOutput, error) {
 	response, err := c.nodes.GetSealedOutputManifest(ctx, &nodesandboxv1.GetSealedOutputManifestRequest{AllocationID: allocationID})
 	if err != nil {
-		return nil, mapRPCError(err, "get sealed output manifest", runID)
+		return nil, mapRPCError(err, "get sealed output manifest", allocationID)
 	}
 	outputs := make([]SealedOutput, 0, len(response.GetOutputs()))
 	for _, output := range response.GetOutputs() {
@@ -71,7 +74,7 @@ func (c *Client) DownloadSealedOutput(ctx context.Context, runID, outputID strin
 	if err != nil {
 		return err
 	}
-	manifest, err := c.GetSealedOutputManifest(ctx, runID)
+	manifest, err := c.sealedOutputManifest(ctx, allocationID)
 	if err != nil {
 		return err
 	}
@@ -87,14 +90,14 @@ func (c *Client) DownloadSealedOutput(ctx context.Context, runID, outputID strin
 	}
 	stream, err := c.nodes.DownloadSealedOutput(ctx, &nodesandboxv1.DownloadSealedOutputRequest{AllocationID: allocationID, OutputID: outputID, Offset: offset})
 	if err != nil {
-		return mapRPCError(err, "download sealed output", runID)
+		return mapRPCError(err, "download sealed output", allocationID)
 	}
 	digest := sha256.New()
 	written := offset
 	for {
 		response, receiveErr := stream.Recv()
 		if receiveErr != nil {
-			return mapRPCError(receiveErr, "download sealed output", runID)
+			return mapRPCError(receiveErr, "download sealed output", allocationID)
 		}
 		if response.GetNextOffset() != written+int64(len(response.GetData())) {
 			return fmt.Errorf("sealed output returned a non-contiguous offset")
@@ -124,17 +127,14 @@ func (c *Client) DownloadSealedOutput(ctx context.Context, runID, outputID strin
 }
 
 func (c *Client) runAllocationID(ctx context.Context, runID string) (string, error) {
-	if runID == "" {
-		return "", requiredError("run_id")
-	}
-	response, err := c.runs.GetRun(ctx, &runv1.GetRunRequest{RunID: runID})
+	run, err := c.GetRun(ctx, runID)
 	if err != nil {
-		return "", mapRPCError(err, "get run", runID)
+		return "", err
 	}
-	if response.GetRun().GetAllocationID() == "" {
+	if run.GetAllocationID() == "" {
 		return "", fmt.Errorf("run %s has no allocation", runID)
 	}
-	return response.GetRun().GetAllocationID(), nil
+	return run.GetAllocationID(), nil
 }
 
 func sealedOutputStatusName(status nodesandboxv1.SealedOutputStatus) string {

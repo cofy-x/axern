@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	internaldataplane "github.com/cofy-x/axern/network/bpfnet/internal/dataplane"
 )
 
 type fakeDataplane struct {
@@ -62,18 +64,33 @@ func TestControllerPersistsEgressOnlyReadiness(t *testing.T) {
 }
 
 func TestControllerPersistsAttachFailure(t *testing.T) {
-	root := t.TempDir()
-	ctrl := NewController(Config{PinPath: filepath.Join(root, "pins"), StatePath: filepath.Join(root, "state"), UplinkDevices: []string{"eth0"}})
-	ctrl.dp = &fakeDataplane{ensureErr: errors.New("attach failed")}
-	if err := ctrl.EnsureAttached("172.31.0.1/16"); err == nil {
-		t.Fatal("expected attach failure")
-	}
-	status, err := ctrl.Status()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if status.State.Mode != ModeAttachFailed || status.State.TCReady || status.State.LastAttachError == "" {
-		t.Fatalf("unexpected failed state: %#v", status.State)
+	for _, tc := range []struct {
+		name      string
+		err       error
+		tcProbe   string
+		reconcile string
+	}{
+		{name: "TC probe", err: &internaldataplane.TCProbeError{Cause: errors.New("uplink missing")}, tcProbe: "uplink missing"},
+		{name: "reconcile", err: errors.New("attach failed"), reconcile: "attach failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			cfg := Config{PinPath: filepath.Join(root, "pins"), StatePath: filepath.Join(root, "state"), UplinkDevices: []string{"eth0"}}
+			ctrl := NewController(cfg)
+			ctrl.dp = &fakeDataplane{ensureErr: tc.err}
+			if err := ctrl.EnsureAttached("172.31.0.1/16"); !errors.Is(err, tc.err) {
+				t.Fatalf("EnsureAttached() error = %v, want %v", err, tc.err)
+			}
+			status, err := NewController(cfg).Status()
+			if err != nil {
+				t.Fatal(err)
+			}
+			state := status.State
+			if state.Mode != ModeAttachFailed || state.TCReady || state.LastAttachError != tc.err.Error() ||
+				state.LastTCProbeError != tc.tcProbe || state.LastReconcileError != tc.reconcile {
+				t.Fatalf("unexpected persisted failure: %+v", state)
+			}
+		})
 	}
 }
 

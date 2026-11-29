@@ -9,6 +9,7 @@ import (
 
 	runtime "github.com/cofy-x/axern/runtime/axnoded/internal/apipb/v1"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/nodeinventory"
+	"github.com/cofy-x/axern/runtime/axnoded/internal/service/sandboxaccess"
 	capabilityv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/capability/v1"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 )
@@ -81,7 +82,7 @@ type SandboxComputerUseService interface {
 }
 
 type SandboxCapabilityService interface {
-	SandboxCapabilityStatus(ctx context.Context, containerID string) (SandboxCapabilityStatus, error)
+	SandboxCapabilityStatus(ctx context.Context, containerID string) (sandboxaccess.SandboxCapabilityStatus, error)
 }
 
 type NodeOperatorService interface {
@@ -90,7 +91,7 @@ type NodeOperatorService interface {
 	ExecStream(ExecStreamServer) error
 	Wait(context.Context, *runtime.WaitRequest) (*runtime.WaitResponse, error)
 	NodeInventory() (nodeinventory.NodeInventorySnapshot, bool)
-	SandboxdDiagnostics(ctx context.Context, containerID string, full bool) (SandboxdDiagnostics, error)
+	SandboxdDiagnostics(ctx context.Context, containerID string, full bool) (sandboxaccess.SandboxdDiagnostics, error)
 	NetworkPolicyDiagnostics(context.Context, string) NetworkPolicyDiagnostics
 	ValidateOperatorInspection(string) error
 	ValidateOperatorExecution(string) error

@@ -190,16 +190,20 @@ func (c *Client) CancelRun(ctx context.Context, runID string) error {
 		return requiredError("run_id")
 	}
 	_, err := c.runs.CancelRun(ctx, &runv1.CancelRunRequest{RunID: runID})
-	return mapRPCError(err, "cancel run", runID)
+	return mapRPCError(err, "cancel run", "")
 }
 
 func (c *Client) GetRun(ctx context.Context, runID string) (*runv1.Run, error) {
+	return c.getRun(ctx, runID, "get run")
+}
+
+func (c *Client) getRun(ctx context.Context, runID, operation string) (*runv1.Run, error) {
 	if runID == "" {
 		return nil, requiredError("run_id")
 	}
 	response, err := c.runs.GetRun(ctx, &runv1.GetRunRequest{RunID: runID})
 	if err != nil {
-		return nil, mapRPCError(err, "get run", runID)
+		return nil, mapRPCError(err, operation, "")
 	}
 	return response.GetRun(), nil
 }
@@ -287,7 +291,7 @@ func (c *Client) GetEnvironment(ctx context.Context, environmentID string) (*env
 	}
 	response, err := c.environments.GetEnvironment(ctx, &environmentv1.GetEnvironmentRequest{EnvironmentID: environmentID})
 	if err != nil {
-		return nil, mapRPCError(err, "get environment", environmentID)
+		return nil, mapRPCError(err, "get environment", "")
 	}
 	return response.GetEnvironment(), nil
 }

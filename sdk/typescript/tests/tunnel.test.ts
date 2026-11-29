@@ -5,6 +5,7 @@
  */
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import net from "node:net";
 import test from "node:test";
 import type { TestContext } from "node:test";
@@ -134,6 +135,31 @@ test("tunnel runtime rejects invalid upstream before creating a session", async 
     SandboxValidationError,
   );
   assert.equal(created, false);
+});
+
+test("sandbox waits for the newest tunnel client connection", async (t) => {
+  const history: Record<string, string[]> = JSON.parse(readFileSync(
+    new URL("../../contracts/v1/tunnel_peer_events.json", import.meta.url), "utf8",
+  ));
+  const rpc = serviceConstructor(["axern", "control", "tunnel", "v1", "TunnelControl"]).service.ListTunnelSessionEvents;
+  const polls = [history.disconnected, history.reconnected].map((types) => {
+    const bytes = rpc.responseSerialize({ events: types.map((event_type) => ({ event_type })) });
+    return rpc.responseDeserialize(bytes).events;
+  });
+  const calls: string[] = [];
+  mockConnector(t, calls);
+  const listEvents = t.mock.fn(async () => {
+    assert.ok(polls.length, "sandbox kept waiting after the client reconnected");
+    return polls.shift();
+  });
+  const sandbox = sandboxWithTunnel(calls, [], { listEvents });
+  try {
+    await sandbox.start();
+    assert.equal(sandbox.metadata.tunnel?.sessionId, "tun-1");
+    assert.equal(listEvents.mock.callCount(), 2);
+  } finally {
+    await sandbox.close();
+  }
 });
 
 test("sandbox retries the original tunnel revoke after failed close", async (t) => {
@@ -296,7 +322,12 @@ function mockConnector(t: TestContext, calls: string[]): void {
 function sandboxWithTunnel(
   calls: string[],
   revokeErrors: Error[],
-  options: { readyTimeoutMs?: number; clientToken?: string; relayTarget?: string } = {},
+  options: {
+    readyTimeoutMs?: number;
+    clientToken?: string;
+    relayTarget?: string;
+    listEvents?: () => Promise<Record<string, unknown>[]>;
+  } = {},
 ): Sandbox {
   const client = {
     async createEnvironment() { return { id: "env-1" }; },
@@ -314,7 +345,7 @@ function sandboxWithTunnel(
             clientToken: options.clientToken ?? "client-token",
           };
         },
-        async listEvents() { return [{ event_type: 6 }]; },
+        listEvents: options.listEvents ?? (async () => [{ event_type: 6 }]),
         async getSession() { return { session_id: "tun-1", bound_addr: "127.0.0.1:8786" }; },
         async revokeSession(id: string) {
           calls.push(`revoke ${id}`);

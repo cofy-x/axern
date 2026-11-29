@@ -1,0 +1,6 @@
+POSTGRES_IMAGE=postgres
+REGISTRY_IMAGE=registry
+CONTROLD_IMAGE=controld
+TUNNELD_IMAGE=tunneld
+GATEWAYD_IMAGE=gatewayd
+NODE_ALL_IN_ONE_IMAGE=node-all-in-one

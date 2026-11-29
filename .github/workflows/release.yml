@@ -59,14 +59,8 @@ jobs:
           cache: false
       - name: Install Syft
         run: |
-          archive="${RUNNER_TEMP}/syft.tar.gz"
-          curl --fail --location --retry 3 --output "${archive}" \
-            https://github.com/anchore/syft/releases/download/v1.49.0/syft_1.49.0_linux_amd64.tar.gz
-          printf '%s  %s\n' \
-            7aa2f03ee92739cf643279ba3990548b9925d4e22cae13f46831ee62821147fe \
-            "${archive}" | sha256sum --check --strict
-          tar -xzf "${archive}" -C "${RUNNER_TEMP}" syft
-          printf '%s\n' "${RUNNER_TEMP}" >> "${GITHUB_PATH}"
+          bash scripts/release/install-image-auditors.sh "${RUNNER_TEMP}/source-audit-bin" source
+          printf '%s\n' "${RUNNER_TEMP}/source-audit-bin" >> "${GITHUB_PATH}"
       - name: Download local image lock
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
