@@ -43,9 +43,14 @@ func main() {
 	check(err)
 	defer client.Close()
 
+	if len(os.Args) == 4 && os.Args[1] == "read-output" {
+		check(client.DownloadSealedOutput(ctx, os.Args[2], os.Args[3], 0, os.Stdout))
+		return
+	}
+
 	sandbox, err := axern.NewSandbox(axern.SandboxOptions{
 		Client:        client,
-		Image:         "python:3.12-slim",
+		Image:         required("AXERN_SDK_ACCEPTANCE_IMAGE"),
 		RequestCPU:    "100m",
 		RequestMemory: "512MiB",
 		ReadyTimeout:  3 * time.Minute,

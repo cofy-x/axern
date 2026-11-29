@@ -57,7 +57,7 @@ The directory-prefixed Go tag is required by Go's multi-module repository versio
 5. installs the candidate CLI, chart, and amd64 images into a fresh kind cluster and executes a real sandbox Run before any final version is used;
 6. installs the candidate CLI from release archives on Linux amd64 and arm64, then verifies `dev up`, foreground Runs, rootfs snapshot branching, Compose configuration retention across down/up, and development reset without using repository deployment assets; this does not qualify persistent Workspaces;
 7. generates and validates the four-platform Homebrew formula against the candidate release checksums;
-8. installs the candidate Python wheel, npm tarball, and standalone Go module in clean consumers, then uses every SDK to create a `runsc` Sandbox, execute Python, and prove through `axern run get` that the CLI observes the same owning Run;
+8. installs the candidate Python wheel, npm tarball, and standalone Go module in clean consumers, then uses every SDK to create a `runsc` Sandbox, execute Python, and prove through `axern run get` that the CLI observes the same owning Run. All three clients also download one sealed output by the same Run and output IDs and verify its length and SHA-256 against the original input;
 9. publishes `axern-sdk` to PyPI and `@cofy-x/axern-sdk` to npm with trusted publishing;
 10. publishes multi-architecture GHCR manifests and the OCI Helm chart;
 11. attests and attaches the release files to a GitHub Release;

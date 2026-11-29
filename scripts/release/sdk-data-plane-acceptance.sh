@@ -15,6 +15,7 @@ for name in AXERN_SDK_ACCEPTANCE_CONFIG AXERN_SDK_ACCEPTANCE_CONTEXT AXERN_SDK_A
     exit 2
   fi
 done
+export AXERN_SDK_ACCEPTANCE_IMAGE="${AXERN_SDK_ACCEPTANCE_IMAGE:-python:3.12-slim}"
 export AXERN_SDK_ACCEPTANCE_VERSION="${version}"
 
 sdk_process_timeout_seconds="${AXERN_SDK_ACCEPTANCE_PROCESS_TIMEOUT_SECONDS:-360}"
@@ -117,13 +118,11 @@ if [ "${mode}" = published ]; then
   python_install=(uv pip install --python "${python_dir}/bin/python" --refresh-package axern-sdk "${python_spec}")
 fi
 retry "${python_install[@]}"
-run_sdk python "${python_dir}/bin/python" "${AXERN_ROOT}/scripts/release/sdk-data-plane/python.py"
 
 typescript_dir="${tmp_dir}/typescript"
 mkdir -p "${typescript_dir}"
 retry npm install --prefix "${typescript_dir}" --ignore-scripts --no-audit --no-fund "${typescript_spec}"
 cp "${AXERN_ROOT}/scripts/release/sdk-data-plane/typescript.mjs" "${typescript_dir}/acceptance.mjs"
-run_sdk typescript node "${typescript_dir}/acceptance.mjs"
 
 go_dir="${tmp_dir}/go"
 mkdir -p "${go_dir}"
@@ -141,6 +140,12 @@ if [ "${mode}" = published ]; then
 else
   go -C "${go_dir}" mod tidy
 fi
-run_sdk go go -C "${go_dir}" run .
+go -C "${go_dir}" build -buildvcs=false -o "${go_dir}/acceptance" .
+export AXERN_SDK_ACCEPTANCE_GO_READER="${go_dir}/acceptance"
+export AXERN_SDK_ACCEPTANCE_TS_READER="${typescript_dir}/acceptance.mjs"
+
+run_sdk python "${python_dir}/bin/python" "${AXERN_ROOT}/scripts/release/sdk-data-plane/python.py"
+run_sdk typescript node "${typescript_dir}/acceptance.mjs"
+run_sdk go "${go_dir}/acceptance"
 
 echo "sdk_data_plane_acceptance_ok=${mode} version=${version}"

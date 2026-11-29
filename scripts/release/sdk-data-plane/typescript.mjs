@@ -10,25 +10,36 @@ const marker = "axern-typescript-sdk-release-ok";
 if (AXERN_VERSION !== version) throw new Error(`unexpected TypeScript SDK version: ${AXERN_VERSION}`);
 
 const client = AxernClient.fromContext(config, context);
-let sandbox;
 try {
-  sandbox = await new Sandbox({
+  if (process.argv[2] === "read-output") {
+    await client.downloadSealedOutput(process.argv[3], process.argv[4], process.stdout);
+  } else {
+    await verifySandbox();
+  }
+} finally {
+  client.close();
+}
+
+async function verifySandbox() {
+  const sandbox = new Sandbox({
     client,
-    image: "python:3.12-slim",
+    image: required("AXERN_SDK_ACCEPTANCE_IMAGE"),
     requestCpu: "100m",
     requestMemory: "512MiB",
     labels: { "axern.release.acceptance": "typescript" },
-  }).start();
-  const result = await sandbox.exec(["python", "-c", `print(${JSON.stringify(marker)})`], { check: true });
-  if (result.stdoutText().trim() !== marker) {
-    throw new Error(`unexpected TypeScript SDK exec output: ${JSON.stringify(result.stdoutText())}`);
+  });
+  try {
+    await sandbox.start();
+    const result = await sandbox.exec(["python", "-c", `print(${JSON.stringify(marker)})`], { check: true });
+    if (result.stdoutText().trim() !== marker) {
+      throw new Error(`unexpected TypeScript SDK exec output: ${JSON.stringify(result.stdoutText())}`);
+    }
+    writeFileSync(path.join(handshake, "typescript.run-id"), sandbox.metadata.runId, "utf8");
+    await waitVerified(path.join(handshake, "typescript.verified"));
+    console.log(`sdk_data_plane=typescript run_id=${sandbox.metadata.runId} ok=true`);
+  } finally {
+    await sandbox.close();
   }
-  writeFileSync(path.join(handshake, "typescript.run-id"), sandbox.metadata.runId, "utf8");
-  await waitVerified(path.join(handshake, "typescript.verified"));
-  console.log(`sdk_data_plane=typescript run_id=${sandbox.metadata.runId} ok=true`);
-} finally {
-  await sandbox?.close();
-  client.close();
 }
 
 async function waitVerified(verifiedPath) {
