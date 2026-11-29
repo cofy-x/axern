@@ -14,16 +14,16 @@ func aggregateClientResourceSnapshots(samples []ClientResourceSnapshot) ClientRe
 
 	return ClientResourceSnapshot{
 		CollectedAt:          latestClientResourceCollectedAt(samples),
-		OpenFileLimit:        medianSnapshotUint64(samples, func(sample ClientResourceSnapshot) uint64 { return sample.OpenFileLimit }),
-		EphemeralPortFirst:   medianSnapshotUint64(samples, func(sample ClientResourceSnapshot) uint64 { return sample.EphemeralPortFirst }),
-		EphemeralPortLast:    medianSnapshotUint64(samples, func(sample ClientResourceSnapshot) uint64 { return sample.EphemeralPortLast }),
-		EphemeralPortCount:   medianSnapshotUint64(samples, func(sample ClientResourceSnapshot) uint64 { return sample.EphemeralPortCount }),
-		TCPTimeWaitReuse:     medianSnapshotUint64(samples, func(sample ClientResourceSnapshot) uint64 { return sample.TCPTimeWaitReuse }),
-		TCPFinTimeoutSeconds: medianSnapshotUint64(samples, func(sample ClientResourceSnapshot) uint64 { return sample.TCPFinTimeoutSeconds }),
-		TCPTimeWaitCount:     medianSnapshotUint64(samples, func(sample ClientResourceSnapshot) uint64 { return sample.TCPTimeWaitCount }),
-		TCPTimeWaitSource:    mostCommonString(snapshotTCPTimeWaitSources(samples)),
-		Sockstat:             aggregateSocketStats(snapshotSockstats(samples)),
-		TCPTable:             aggregateTCPTableStats(snapshotTCPTables(samples)),
+		OpenFileLimit:        medianField(samples, func(sample ClientResourceSnapshot) uint64 { return sample.OpenFileLimit }),
+		EphemeralPortFirst:   medianField(samples, func(sample ClientResourceSnapshot) uint64 { return sample.EphemeralPortFirst }),
+		EphemeralPortLast:    medianField(samples, func(sample ClientResourceSnapshot) uint64 { return sample.EphemeralPortLast }),
+		EphemeralPortCount:   medianField(samples, func(sample ClientResourceSnapshot) uint64 { return sample.EphemeralPortCount }),
+		TCPTimeWaitReuse:     medianField(samples, func(sample ClientResourceSnapshot) uint64 { return sample.TCPTimeWaitReuse }),
+		TCPFinTimeoutSeconds: medianField(samples, func(sample ClientResourceSnapshot) uint64 { return sample.TCPFinTimeoutSeconds }),
+		TCPTimeWaitCount:     medianField(samples, func(sample ClientResourceSnapshot) uint64 { return sample.TCPTimeWaitCount }),
+		TCPTimeWaitSource:    mostCommonString(sampleValues(samples, func(sample ClientResourceSnapshot) string { return sample.TCPTimeWaitSource })),
+		Sockstat:             aggregateSocketStats(sampleValues(samples, func(sample ClientResourceSnapshot) SocketStats { return sample.Sockstat })),
+		TCPTable:             aggregateTCPTableStats(sampleValues(samples, func(sample ClientResourceSnapshot) TCPTableStats { return sample.TCPTable })),
 		CollectionErrors:     appendUniqueStrings(nil, errors...),
 	}
 }
@@ -33,27 +33,27 @@ func aggregateClientResourceDeltas(samples []ClientResourceDelta) ClientResource
 		return ClientResourceDelta{}
 	}
 	return ClientResourceDelta{
-		SocketsUsed: medianDeltaInt64(samples, func(sample ClientResourceDelta) int64 { return sample.SocketsUsed }),
-		TCPInUse:    medianDeltaInt64(samples, func(sample ClientResourceDelta) int64 { return sample.TCPInUse }),
-		TCPOrphan:   medianDeltaInt64(samples, func(sample ClientResourceDelta) int64 { return sample.TCPOrphan }),
-		TCPTimeWait: medianDeltaInt64(samples, func(sample ClientResourceDelta) int64 { return sample.TCPTimeWait }),
-		TCPAlloc:    medianDeltaInt64(samples, func(sample ClientResourceDelta) int64 { return sample.TCPAlloc }),
-		TCPMem:      medianDeltaInt64(samples, func(sample ClientResourceDelta) int64 { return sample.TCPMem }),
-		UDPInUse:    medianDeltaInt64(samples, func(sample ClientResourceDelta) int64 { return sample.UDPInUse }),
-		UDPMem:      medianDeltaInt64(samples, func(sample ClientResourceDelta) int64 { return sample.UDPMem }),
-		RAWInUse:    medianDeltaInt64(samples, func(sample ClientResourceDelta) int64 { return sample.RAWInUse }),
-		FRAGInUse:   medianDeltaInt64(samples, func(sample ClientResourceDelta) int64 { return sample.FRAGInUse }),
-		FRAGMemory:  medianDeltaInt64(samples, func(sample ClientResourceDelta) int64 { return sample.FRAGMemory }),
+		SocketsUsed: medianField(samples, func(sample ClientResourceDelta) int64 { return sample.SocketsUsed }),
+		TCPInUse:    medianField(samples, func(sample ClientResourceDelta) int64 { return sample.TCPInUse }),
+		TCPOrphan:   medianField(samples, func(sample ClientResourceDelta) int64 { return sample.TCPOrphan }),
+		TCPTimeWait: medianField(samples, func(sample ClientResourceDelta) int64 { return sample.TCPTimeWait }),
+		TCPAlloc:    medianField(samples, func(sample ClientResourceDelta) int64 { return sample.TCPAlloc }),
+		TCPMem:      medianField(samples, func(sample ClientResourceDelta) int64 { return sample.TCPMem }),
+		UDPInUse:    medianField(samples, func(sample ClientResourceDelta) int64 { return sample.UDPInUse }),
+		UDPMem:      medianField(samples, func(sample ClientResourceDelta) int64 { return sample.UDPMem }),
+		RAWInUse:    medianField(samples, func(sample ClientResourceDelta) int64 { return sample.RAWInUse }),
+		FRAGInUse:   medianField(samples, func(sample ClientResourceDelta) int64 { return sample.FRAGInUse }),
+		FRAGMemory:  medianField(samples, func(sample ClientResourceDelta) int64 { return sample.FRAGMemory }),
 
-		TCPTableEntries:     medianDeltaInt64(samples, func(sample ClientResourceDelta) int64 { return sample.TCPTableEntries }),
-		TCPTableEstablished: medianDeltaInt64(samples, func(sample ClientResourceDelta) int64 { return sample.TCPTableEstablished }),
-		TCPTableSynSent:     medianDeltaInt64(samples, func(sample ClientResourceDelta) int64 { return sample.TCPTableSynSent }),
-		TCPTableSynRecv:     medianDeltaInt64(samples, func(sample ClientResourceDelta) int64 { return sample.TCPTableSynRecv }),
-		TCPTableFinWait1:    medianDeltaInt64(samples, func(sample ClientResourceDelta) int64 { return sample.TCPTableFinWait1 }),
-		TCPTableFinWait2:    medianDeltaInt64(samples, func(sample ClientResourceDelta) int64 { return sample.TCPTableFinWait2 }),
-		TCPTableTimeWait:    medianDeltaInt64(samples, func(sample ClientResourceDelta) int64 { return sample.TCPTableTimeWait }),
-		TCPTableCloseWait:   medianDeltaInt64(samples, func(sample ClientResourceDelta) int64 { return sample.TCPTableCloseWait }),
-		TCPTableListen:      medianDeltaInt64(samples, func(sample ClientResourceDelta) int64 { return sample.TCPTableListen }),
+		TCPTableEntries:     medianField(samples, func(sample ClientResourceDelta) int64 { return sample.TCPTableEntries }),
+		TCPTableEstablished: medianField(samples, func(sample ClientResourceDelta) int64 { return sample.TCPTableEstablished }),
+		TCPTableSynSent:     medianField(samples, func(sample ClientResourceDelta) int64 { return sample.TCPTableSynSent }),
+		TCPTableSynRecv:     medianField(samples, func(sample ClientResourceDelta) int64 { return sample.TCPTableSynRecv }),
+		TCPTableFinWait1:    medianField(samples, func(sample ClientResourceDelta) int64 { return sample.TCPTableFinWait1 }),
+		TCPTableFinWait2:    medianField(samples, func(sample ClientResourceDelta) int64 { return sample.TCPTableFinWait2 }),
+		TCPTableTimeWait:    medianField(samples, func(sample ClientResourceDelta) int64 { return sample.TCPTableTimeWait }),
+		TCPTableCloseWait:   medianField(samples, func(sample ClientResourceDelta) int64 { return sample.TCPTableCloseWait }),
+		TCPTableListen:      medianField(samples, func(sample ClientResourceDelta) int64 { return sample.TCPTableListen }),
 	}
 }
 
@@ -81,7 +81,7 @@ func CombineClientResourceSnapshots(samples []ClientResourceSnapshot) ClientReso
 	if out.TCPTimeWaitCount > 0 {
 		out.TCPTimeWaitSource = "combined"
 	} else {
-		out.TCPTimeWaitSource = mostCommonString(snapshotTCPTimeWaitSources(samples))
+		out.TCPTimeWaitSource = mostCommonString(sampleValues(samples, func(sample ClientResourceSnapshot) string { return sample.TCPTimeWaitSource }))
 	}
 	out.CollectionErrors = appendUniqueStrings(nil, errors...)
 	return out
@@ -122,34 +122,34 @@ func addTCPTableStats(a, b TCPTableStats) TCPTableStats {
 
 func aggregateSocketStats(samples []SocketStats) SocketStats {
 	return SocketStats{
-		SocketsUsed: medianSocketUint64(samples, func(sample SocketStats) uint64 { return sample.SocketsUsed }),
-		TCPInUse:    medianSocketUint64(samples, func(sample SocketStats) uint64 { return sample.TCPInUse }),
-		TCPOrphan:   medianSocketUint64(samples, func(sample SocketStats) uint64 { return sample.TCPOrphan }),
-		TCPTimeWait: medianSocketUint64(samples, func(sample SocketStats) uint64 { return sample.TCPTimeWait }),
-		TCPAlloc:    medianSocketUint64(samples, func(sample SocketStats) uint64 { return sample.TCPAlloc }),
-		TCPMem:      medianSocketUint64(samples, func(sample SocketStats) uint64 { return sample.TCPMem }),
-		UDPInUse:    medianSocketUint64(samples, func(sample SocketStats) uint64 { return sample.UDPInUse }),
-		UDPMem:      medianSocketUint64(samples, func(sample SocketStats) uint64 { return sample.UDPMem }),
-		RAWInUse:    medianSocketUint64(samples, func(sample SocketStats) uint64 { return sample.RAWInUse }),
-		FRAGInUse:   medianSocketUint64(samples, func(sample SocketStats) uint64 { return sample.FRAGInUse }),
-		FRAGMemory:  medianSocketUint64(samples, func(sample SocketStats) uint64 { return sample.FRAGMemory }),
+		SocketsUsed: medianField(samples, func(sample SocketStats) uint64 { return sample.SocketsUsed }),
+		TCPInUse:    medianField(samples, func(sample SocketStats) uint64 { return sample.TCPInUse }),
+		TCPOrphan:   medianField(samples, func(sample SocketStats) uint64 { return sample.TCPOrphan }),
+		TCPTimeWait: medianField(samples, func(sample SocketStats) uint64 { return sample.TCPTimeWait }),
+		TCPAlloc:    medianField(samples, func(sample SocketStats) uint64 { return sample.TCPAlloc }),
+		TCPMem:      medianField(samples, func(sample SocketStats) uint64 { return sample.TCPMem }),
+		UDPInUse:    medianField(samples, func(sample SocketStats) uint64 { return sample.UDPInUse }),
+		UDPMem:      medianField(samples, func(sample SocketStats) uint64 { return sample.UDPMem }),
+		RAWInUse:    medianField(samples, func(sample SocketStats) uint64 { return sample.RAWInUse }),
+		FRAGInUse:   medianField(samples, func(sample SocketStats) uint64 { return sample.FRAGInUse }),
+		FRAGMemory:  medianField(samples, func(sample SocketStats) uint64 { return sample.FRAGMemory }),
 	}
 }
 
 func aggregateTCPTableStats(samples []TCPTableStats) TCPTableStats {
 	return TCPTableStats{
-		Entries:     medianTCPTableUint64(samples, func(sample TCPTableStats) uint64 { return sample.Entries }),
-		Established: medianTCPTableUint64(samples, func(sample TCPTableStats) uint64 { return sample.Established }),
-		SynSent:     medianTCPTableUint64(samples, func(sample TCPTableStats) uint64 { return sample.SynSent }),
-		SynRecv:     medianTCPTableUint64(samples, func(sample TCPTableStats) uint64 { return sample.SynRecv }),
-		FinWait1:    medianTCPTableUint64(samples, func(sample TCPTableStats) uint64 { return sample.FinWait1 }),
-		FinWait2:    medianTCPTableUint64(samples, func(sample TCPTableStats) uint64 { return sample.FinWait2 }),
-		TimeWait:    medianTCPTableUint64(samples, func(sample TCPTableStats) uint64 { return sample.TimeWait }),
-		Close:       medianTCPTableUint64(samples, func(sample TCPTableStats) uint64 { return sample.Close }),
-		CloseWait:   medianTCPTableUint64(samples, func(sample TCPTableStats) uint64 { return sample.CloseWait }),
-		LastAck:     medianTCPTableUint64(samples, func(sample TCPTableStats) uint64 { return sample.LastAck }),
-		Listen:      medianTCPTableUint64(samples, func(sample TCPTableStats) uint64 { return sample.Listen }),
-		Closing:     medianTCPTableUint64(samples, func(sample TCPTableStats) uint64 { return sample.Closing }),
+		Entries:     medianField(samples, func(sample TCPTableStats) uint64 { return sample.Entries }),
+		Established: medianField(samples, func(sample TCPTableStats) uint64 { return sample.Established }),
+		SynSent:     medianField(samples, func(sample TCPTableStats) uint64 { return sample.SynSent }),
+		SynRecv:     medianField(samples, func(sample TCPTableStats) uint64 { return sample.SynRecv }),
+		FinWait1:    medianField(samples, func(sample TCPTableStats) uint64 { return sample.FinWait1 }),
+		FinWait2:    medianField(samples, func(sample TCPTableStats) uint64 { return sample.FinWait2 }),
+		TimeWait:    medianField(samples, func(sample TCPTableStats) uint64 { return sample.TimeWait }),
+		Close:       medianField(samples, func(sample TCPTableStats) uint64 { return sample.Close }),
+		CloseWait:   medianField(samples, func(sample TCPTableStats) uint64 { return sample.CloseWait }),
+		LastAck:     medianField(samples, func(sample TCPTableStats) uint64 { return sample.LastAck }),
+		Listen:      medianField(samples, func(sample TCPTableStats) uint64 { return sample.Listen }),
+		Closing:     medianField(samples, func(sample TCPTableStats) uint64 { return sample.Closing }),
 	}
 }
 
@@ -161,60 +161,4 @@ func latestClientResourceCollectedAt(samples []ClientResourceSnapshot) time.Time
 		}
 	}
 	return latest
-}
-
-func snapshotSockstats(samples []ClientResourceSnapshot) []SocketStats {
-	out := make([]SocketStats, 0, len(samples))
-	for _, sample := range samples {
-		out = append(out, sample.Sockstat)
-	}
-	return out
-}
-
-func snapshotTCPTables(samples []ClientResourceSnapshot) []TCPTableStats {
-	out := make([]TCPTableStats, 0, len(samples))
-	for _, sample := range samples {
-		out = append(out, sample.TCPTable)
-	}
-	return out
-}
-
-func snapshotTCPTimeWaitSources(samples []ClientResourceSnapshot) []string {
-	out := make([]string, 0, len(samples))
-	for _, sample := range samples {
-		out = append(out, sample.TCPTimeWaitSource)
-	}
-	return out
-}
-
-func medianSnapshotUint64(samples []ClientResourceSnapshot, get func(ClientResourceSnapshot) uint64) uint64 {
-	values := make([]uint64, 0, len(samples))
-	for _, sample := range samples {
-		values = append(values, get(sample))
-	}
-	return medianUint64(values)
-}
-
-func medianSocketUint64(samples []SocketStats, get func(SocketStats) uint64) uint64 {
-	values := make([]uint64, 0, len(samples))
-	for _, sample := range samples {
-		values = append(values, get(sample))
-	}
-	return medianUint64(values)
-}
-
-func medianTCPTableUint64(samples []TCPTableStats, get func(TCPTableStats) uint64) uint64 {
-	values := make([]uint64, 0, len(samples))
-	for _, sample := range samples {
-		values = append(values, get(sample))
-	}
-	return medianUint64(values)
-}
-
-func medianDeltaInt64(samples []ClientResourceDelta, get func(ClientResourceDelta) int64) int64 {
-	values := make([]int64, 0, len(samples))
-	for _, sample := range samples {
-		values = append(values, get(sample))
-	}
-	return medianInt64(values)
 }
