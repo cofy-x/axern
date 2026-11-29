@@ -8,8 +8,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import * as grpc from "@grpc/grpc-js";
 
-import { AxernClient } from "../src/client/index.js";
-import type { Workspace } from "../src/client/index.js";
+import { transportClient } from "./transport.js";
+import { AxernClient, type Workspace } from "../src/client/index.js";
 import { AxernRpcError, SandboxStateError } from "../src/errors/index.js";
 import { serviceConstructor } from "../src/generated/proto.js";
 import { Sandbox } from "../src/sandbox/index.js";
@@ -18,21 +18,6 @@ const retained = {
   id: "ws-retained", node_id: "node-a", namespace: "team", status: 2,
   capacity_bytes: "9007199254741504", inode_limit: "9007199254740995",
 };
-
-async function transportClient(t: test.TestContext, register: (server: grpc.Server) => void): Promise<AxernClient> {
-  const server = new grpc.Server();
-  register(server);
-  t.after(() => server.forceShutdown());
-  const port = await new Promise<number>((resolve, reject) => {
-    server.bindAsync("127.0.0.1:0", grpc.ServerCredentials.createInsecure(), (error, port) => {
-      if (error) reject(error);
-      else resolve(port);
-    });
-  });
-  const client = new AxernClient({ endpoint: `127.0.0.1:${port}`, credentials: grpc.credentials.createInsecure(), proxyMode: "direct" });
-  t.after(() => client.close());
-  return client;
-}
 
 test("Workspace CRUD keeps int64 values and mutations are not retried", async (t) => {
   const WorkspaceControl = serviceConstructor(["axern", "control", "workspace", "v1", "WorkspaceControl"]);

@@ -199,7 +199,7 @@ func (c *Client) GetRun(ctx context.Context, runID string) (*runv1.Run, error) {
 	}
 	response, err := c.runs.GetRun(ctx, &runv1.GetRunRequest{RunID: runID})
 	if err != nil {
-		return nil, mapRPCError(err, "get run", runID)
+		return nil, mapRPCError(err, "get run", "")
 	}
 	return response.GetRun(), nil
 }

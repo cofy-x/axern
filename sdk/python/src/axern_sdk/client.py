@@ -568,6 +568,12 @@ class AxernClient:
     ) -> list[SealedOutput]:
         """Return immutable declared-output metadata for a terminal Run."""
 
+        _, outputs = self._resolve_sealed_output_manifest(run_id, timeout)
+        return outputs
+
+    def _resolve_sealed_output_manifest(
+        self, run_id: str, timeout: float | None
+    ) -> tuple[str, list[SealedOutput]]:
         run = self.get_run(run_id, timeout=timeout)
         if not run.allocation_id:
             raise RuntimeError(f"run {run_id} has no allocation")
@@ -583,7 +589,7 @@ class AxernClient:
             ),
             allocation_id=run.allocation_id,
         )
-        return [_sealed_output(value) for value in response.outputs]
+        return run.allocation_id, [_sealed_output(value) for value in response.outputs]
 
     def get_run(self, run_id: str, *, timeout: float | None = 30.0) -> run_pb2.Run:
         return _control_rpc(
@@ -662,18 +668,17 @@ class AxernClient:
 
         if offset < 0:
             raise ValueError("offset must be non-negative")
-        outputs = self.get_sealed_output_manifest(run_id, timeout=timeout)
+        allocation_id, outputs = self._resolve_sealed_output_manifest(run_id, timeout)
         selected = next(
             (value for value in outputs if value.output_id == output_id), None
         )
         if selected is None or selected.status != "available":
             raise RuntimeError(f"sealed output {output_id} is not available")
-        run = self.get_run(run_id, timeout=timeout)
         digest = hashlib.sha256()
         position = offset
         call = node_pb2_grpc.NodeSandboxStub(self._channel).DownloadSealedOutput(
             node_pb2.DownloadSealedOutputRequest(
-                allocation_id=run.allocation_id,
+                allocation_id=allocation_id,
                 output_id=output_id,
                 offset=offset,
             ),
@@ -693,7 +698,7 @@ class AxernClient:
             raise sandbox_rpc_error(
                 exc,
                 operation="download sealed output",
-                allocation_id=run.allocation_id,
+                allocation_id=allocation_id,
             ) from exc
         finally:
             call.cancel()
