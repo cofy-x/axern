@@ -21,6 +21,7 @@ func TestCancelRunRevokesTunnelAccessInSameTransaction(t *testing.T) {
 	if _, err := db.Pool().Exec(ctx, `
 		INSERT INTO principals(principal_id, name, display_name, kind, status, created_at, updated_at)
 		VALUES ('prn-cancel-tunnel', 'cancel-tunnel', 'Cancel Tunnel', 'human', 'active', $1, $1)
+		ON CONFLICT (principal_id) DO NOTHING
 	`, now); err != nil {
 		t.Fatal(err)
 	}
@@ -55,6 +56,15 @@ func TestCancelRunRevokesTunnelAccessInSameTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	sessionID := created.Session.GetSessionID()
+	sessionRevision := func() int64 {
+		t.Helper()
+		var revision int64
+		if err := db.Pool().QueryRow(ctx, "SELECT revision FROM tunnel_sessions WHERE session_id = $1", sessionID).Scan(&revision); err != nil {
+			t.Fatal(err)
+		}
+		return revision
+	}
+	createdRevision := sessionRevision()
 	if _, err := tunnels.ValidatePeer(ctx, sessionID, tunnelv1.TunnelPeerKind_TUNNEL_PEER_KIND_CLIENT, created.ClientToken, now); err != nil {
 		t.Fatalf("peer before cancellation: %v", err)
 	}
@@ -88,14 +98,14 @@ func TestCancelRunRevokesTunnelAccessInSameTransaction(t *testing.T) {
 	if _, err := tunnels.Renew(ctx, sessionID, created.ClientToken, time.Hour, now.Add(time.Second)); grpcstatus.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("renew after cancellation: %v, want FailedPrecondition", err)
 	}
+	cancelledRevision := sessionRevision()
+	if cancelledRevision != createdRevision+1 {
+		t.Fatalf("TunnelSession revision after cancellation = %d, want %d", cancelledRevision, createdRevision+1)
+	}
 	if _, err := runs.CancelRun(ctx, "run-cancel-tunnel", now.Add(2*time.Second)); err != nil {
 		t.Fatalf("repeat cancellation: %v", err)
 	}
-	var revision int64
-	if err := db.Pool().QueryRow(ctx, "SELECT revision FROM tunnel_sessions WHERE session_id = $1", sessionID).Scan(&revision); err != nil {
-		t.Fatal(err)
-	}
-	if revision != 2 {
-		t.Fatalf("TunnelSession revision after repeated cancellation = %d, want 2", revision)
+	if revision := sessionRevision(); revision != cancelledRevision {
+		t.Fatalf("TunnelSession revision after repeated cancellation = %d, want %d", revision, cancelledRevision)
 	}
 }
