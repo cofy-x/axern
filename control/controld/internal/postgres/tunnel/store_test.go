@@ -497,6 +497,50 @@ func TestWatchNodeExpiresSessionAtDeadlineWithoutAnotherWrite(t *testing.T) {
 	}
 }
 
+func TestListExcludesOnlyTerminalSessions(t *testing.T) {
+	db := newTunnelTestDB(t)
+	store := newTestStore(t, db)
+	now := time.Now().UTC()
+	const allocationID = "alloc-list-status"
+	insertTunnelTestAllocation(t, db, allocationID, now)
+	ctx := tunnelTestContext()
+	created, err := store.Create(ctx, tunnelkernel.CreateParams{AllocationID: allocationID, Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := created.Session.GetSessionID()
+	for _, tc := range []struct {
+		status string
+		listed bool
+	}{
+		{"TUNNEL_SESSION_STATUS_PENDING", true},
+		{"TUNNEL_SESSION_STATUS_RUNNING", true},
+		{"TUNNEL_SESSION_STATUS_DEGRADED", true},
+		{"TUNNEL_SESSION_STATUS_REVOKED", false},
+		{"TUNNEL_SESSION_STATUS_EXPIRED", false},
+		{"TUNNEL_SESSION_STATUS_FAILED", false},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			if _, err := db.Pool().Exec(ctx, "UPDATE tunnel_sessions SET status=$2 WHERE session_id=$1", id, tc.status); err != nil {
+				t.Fatal(err)
+			}
+			for _, includeTerminal := range []bool{false, true} {
+				sessions, err := store.List(ctx, "default", allocationID, includeTerminal, now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.listed || includeTerminal {
+					if len(sessions) != 1 || sessions[0].GetSessionID() != id {
+						t.Fatalf("List(includeTerminal=%t) = %v, want %q", includeTerminal, sessions, id)
+					}
+				} else if len(sessions) != 0 {
+					t.Fatalf("List(includeTerminal=false) = %v, want no sessions", sessions)
+				}
+			}
+		})
+	}
+}
+
 func TestListEventsTracksTunnelLifecycle(t *testing.T) {
 	db := newTunnelTestDB(t)
 	store := newTestStore(t, db)

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tunnelv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
+	"github.com/cofy-x/axern/sdk/go/tunnelstate"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -33,7 +34,7 @@ func (s *Store) reportNodeStatus(ctx context.Context, nodeID, sessionID string, 
 	if err != nil {
 		return nil, err
 	}
-	if terminal(current.GetStatus()) {
+	if tunnelstate.IsTerminal(current.GetStatus()) {
 		if err := tx.Commit(ctx); err != nil {
 			return nil, err
 		}

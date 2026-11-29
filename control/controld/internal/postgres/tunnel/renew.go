@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tunnelv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
+	"github.com/cofy-x/axern/sdk/go/tunnelstate"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -47,7 +48,7 @@ func (s *Store) Renew(ctx context.Context, sessionID, clientToken string, ttl ti
 	if err := requireActiveNode(ctx, tx, internal.nodeID); err != nil {
 		return nil, err
 	}
-	if terminal(current.GetStatus()) {
+	if tunnelstate.IsTerminal(current.GetStatus()) {
 		return nil, grpcstatus.Error(codes.FailedPrecondition, "tunnel session is terminal")
 	}
 	if hashToken(clientToken) != internal.clientTokenHash {

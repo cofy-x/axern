@@ -1,4 +1,4 @@
-// Package tunnelstate interprets the Tunnel control API's event history.
+// Package tunnelstate interprets TunnelSession statuses and peer events.
 package tunnelstate
 
 import tunnelv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"

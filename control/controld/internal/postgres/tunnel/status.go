@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tunnelv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
+	"github.com/cofy-x/axern/sdk/go/tunnelstate"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -55,7 +56,7 @@ func (s *Store) updateStatus(ctx context.Context, sessionID string, status tunne
 	if err != nil {
 		return nil, err
 	}
-	if terminal(current.GetStatus()) {
+	if tunnelstate.IsTerminal(current.GetStatus()) {
 		if err := tx.Commit(ctx); err != nil {
 			return nil, err
 		}
@@ -97,15 +98,4 @@ func (s *Store) updateStatus(ctx context.Context, sessionID string, status tunne
 		return nil, err
 	}
 	return session, nil
-}
-
-func terminal(status tunnelv1.TunnelSessionStatus) bool {
-	switch status {
-	case tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_REVOKED,
-		tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_EXPIRED,
-		tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_FAILED:
-		return true
-	default:
-		return false
-	}
 }

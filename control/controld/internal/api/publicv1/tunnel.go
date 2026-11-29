@@ -9,6 +9,7 @@ import (
 	tunnelkernel "github.com/cofy-x/axern/control/controld/internal/kernel/tunnel"
 	ctrlobs "github.com/cofy-x/axern/control/controld/internal/observability"
 	tunnelv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
+	"github.com/cofy-x/axern/sdk/go/tunnelstate"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
 )
@@ -79,7 +80,7 @@ func (s *Server) waitTunnelReady(ctx context.Context, sessionID string, timeout 
 		if session.GetStatus() == tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_RUNNING && strings.TrimSpace(session.GetBoundAddr()) != "" {
 			return session, nil
 		}
-		if terminalTunnelStatus(session.GetStatus()) {
+		if tunnelstate.IsTerminal(session.GetStatus()) {
 			return nil, tunnelkernel.SetupError(codes.FailedPrecondition, terminalTunnelSetupReason(session.GetStatus()), fmt.Sprintf("tunnel session became terminal while waiting for ready: %s %s", session.GetStatus().String(), session.GetReason()))
 		}
 		select {
@@ -101,17 +102,6 @@ func terminalTunnelSetupReason(status tunnelv1.TunnelSessionStatus) tunnelkernel
 		return tunnelkernel.SetupSessionExpired
 	default:
 		return tunnelkernel.SetupSessionFailed
-	}
-}
-
-func terminalTunnelStatus(status tunnelv1.TunnelSessionStatus) bool {
-	switch status {
-	case tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_REVOKED,
-		tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_EXPIRED,
-		tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_FAILED:
-		return true
-	default:
-		return false
 	}
 }
 

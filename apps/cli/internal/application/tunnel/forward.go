@@ -171,13 +171,9 @@ func (c Control) revokeIfActive(ctx context.Context, sessionID, reason string) e
 		_, err := c.Revoke(ctx, sessionID, reason)
 		return err
 	}
-	switch resp.GetSession().GetStatus() {
-	case tunnelcontrolv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_REVOKED,
-		tunnelcontrolv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_EXPIRED,
-		tunnelcontrolv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_FAILED:
+	if tunnelstate.IsTerminal(resp.GetSession().GetStatus()) {
 		return nil
-	default:
-		_, err := c.Revoke(ctx, sessionID, reason)
-		return err
 	}
+	_, err = c.Revoke(ctx, sessionID, reason)
+	return err
 }
