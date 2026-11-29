@@ -71,6 +71,29 @@ func TestEmbeddedComposeRegistryNetwork(t *testing.T) {
 	}
 }
 
+func TestImageReferencesCoverEmbeddedComposeServices(t *testing.T) {
+	var document struct {
+		Services map[string]struct{ Image string } `yaml:"services"`
+	}
+	if err := yaml.Unmarshal(Compose, &document); err != nil {
+		t.Fatal(err)
+	}
+	defaults := ImageReferences("dev")
+	used := map[string]bool{}
+	for name, service := range document.Services {
+		key := strings.TrimSuffix(strings.TrimPrefix(service.Image, "${"), "}")
+		if service.Image != "${"+key+"}" || defaults[key] == "" {
+			t.Fatalf("service %s references an image outside the inventory: %q", name, service.Image)
+		}
+		used[key] = true
+	}
+	for key := range defaults {
+		if !used[key] {
+			t.Errorf("coordinated image %s has no Compose consumer", key)
+		}
+	}
+}
+
 func TestReleaseImageLockOverridesEveryImage(t *testing.T) {
 	previous := imageLock
 	t.Cleanup(func() { imageLock = previous })

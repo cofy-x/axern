@@ -33,6 +33,7 @@ assert_plan classifier-test scripts/verification/plan-test.sh verify-fast-all,re
 assert_plan release-workflow .github/workflows/release.yml verify-fast-all,release-contract true true
 assert_plan post-merge-workflow .github/workflows/post-merge-full.yml verify-fast-all,release-contract true true
 assert_plan ci-workflow .github/workflows/ci.yml verify-fast-all,release-contract true true
+assert_plan image-inventory apps/cli/internal/localbundle/assets/images.list go,release-contract false true
 assert_plan build-cache scripts/dev-env/docker-build-cache.sh verify-fast-all,release-contract true true
 assert_plan full-gate scripts/verify-all.sh verify-fast-all,release-contract true true
 assert_plan release-gate scripts/verify-release.sh verify-fast-all,release-contract true true

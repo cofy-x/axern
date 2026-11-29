@@ -1003,20 +1003,21 @@ func (m *Manager) writeEnv(externalRegistries []string) error {
 	if err := writeAtomic(filepath.Join(m.Dir, "enrollment-token"), []byte(secretValues["enrollment_token"]+"\n"), 0o600); err != nil {
 		return err
 	}
-	images := localbundle.ImageReferences(m.Version)
 	noProxyValues := []string{"localhost", "127.0.0.1", "::1", "host.docker.internal", "controld", "gatewayd", "tunneld", "node", "postgres", "registry", ".svc", ".cluster.local", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"}
 	noProxyValues = append(noProxyValues, registryNoProxyHosts(externalRegistries)...)
 	noProxy := strings.Join(noProxyValues, ",")
 	httpProxy := containerProxy(os.Getenv("HTTP_PROXY"))
 	httpsProxy := containerProxy(os.Getenv("HTTPS_PROXY"))
 	values := map[string]string{
-		"AXERN_LOCAL_DIR": m.Dir, "POSTGRES_IMAGE": images["POSTGRES_IMAGE"], "REGISTRY_IMAGE": images["REGISTRY_IMAGE"], "POSTGRES_PASSWORD": secretValues["postgres"],
-		"CONTROLD_IMAGE": images["CONTROLD_IMAGE"], "TUNNELD_IMAGE": images["TUNNELD_IMAGE"], "GATEWAYD_IMAGE": images["GATEWAYD_IMAGE"], "NODE_ALL_IN_ONE_IMAGE": images["NODE_ALL_IN_ONE_IMAGE"],
+		"AXERN_LOCAL_DIR": m.Dir, "POSTGRES_PASSWORD": secretValues["postgres"],
 		"AXERN_SECRETS_MASTER_KEY": secretValues["master"],
 		"CONTAINER_HTTP_PROXY":     httpProxy, "CONTAINER_HTTPS_PROXY": httpsProxy, "CONTAINER_NO_PROXY": noProxy, "CONTROLD_INSECURE_REGISTRIES": effectiveInsecureRegistries(externalRegistries),
 		"AXNODED_CONTROL_PLANE_NODE_ID": LocalNodeID,
 		"AXNODED_DNS_NAMESERVERS":       strings.Join(dnsNameservers, ","),
 		"LOCAL_UID":                     strconv.Itoa(os.Getuid()), "LOCAL_GID": strconv.Itoa(os.Getgid()), "CONTROLD_HTTP_PORT": "24101", "GATEWAY_CONTROL_PORT": strconv.Itoa(GatewayControlPort), "GATEWAY_HTTP_PORT": strconv.Itoa(GatewayHTTPPort), "GATEWAY_SSH_PORT": strconv.Itoa(GatewaySSHPort), "POSTGRES_PORT": "25432",
+	}
+	for key, reference := range localbundle.ImageReferences(m.Version) {
+		values[key] = reference
 	}
 	for key, value := range telemetry {
 		values[key] = value

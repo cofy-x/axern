@@ -23,26 +23,9 @@ inspect_digest() {
   return 2
 }
 
-lock_key() {
-  case "$1" in
-    postgres) printf '%s\n' POSTGRES_IMAGE ;;
-    registry) printf '%s\n' REGISTRY_IMAGE ;;
-    controld) printf '%s\n' CONTROLD_IMAGE ;;
-    tunneld) printf '%s\n' TUNNELD_IMAGE ;;
-    gatewayd) printf '%s\n' GATEWAYD_IMAGE ;;
-    node-all-in-one) printf '%s\n' NODE_ALL_IN_ONE_IMAGE ;;
-    *) echo "unsupported release image $1" >&2; return 1 ;;
-  esac
-}
-
-for image in postgres registry controld tunneld gatewayd node-all-in-one; do
+python3 "${AXERN_ROOT}/scripts/release/image_lock.py" "${lock_file}" >"${tmp_dir}/images"
+while read -r _ image locked_ref; do
   target="${AXERN_RELEASE_REGISTRY}/${image}:${tag}"
-  key="$(lock_key "${image}")"
-  locked_ref="$(awk -F '=' -v key="${key}" '$1 == key { print $2 }' "${lock_file}")"
-  if [ -z "${locked_ref}" ] || [[ "${locked_ref}" != *@sha256:* ]]; then
-    echo "release image lock is missing an immutable ${image} reference" >&2
-    exit 1
-  fi
   expected="${locked_ref##*@}"
   output="${tmp_dir}/${image}.json"
   error_output="${tmp_dir}/${image}.err"
@@ -65,4 +48,4 @@ for image in postgres registry controld tunneld gatewayd node-all-in-one; do
     echo "published manifest ${target} digest ${actual} does not match locked digest ${expected}" >&2
     exit 1
   }
-done
+done <"${tmp_dir}/images"

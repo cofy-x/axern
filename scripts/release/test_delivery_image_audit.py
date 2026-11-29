@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import delivery_image_audit as audit
+from image_lock import image_names
 from gvisor_delivery_findings import GVisorFindings, RULES, RUNSC, SUBJECTS
 
 
@@ -85,7 +86,7 @@ class GVisorProofTests(unittest.TestCase):
 
 
 def image_lock() -> str:
-    return "".join(f"{key}={audit.REPOSITORY}{name}@{DIGEST}\n" for key, name in audit.IMAGES.items())
+    return "".join(f"{key}={audit.REPOSITORY}{name}@{DIGEST}\n" for key, name in image_names().items())
 
 
 def platform(arch: str) -> dict:
@@ -99,14 +100,15 @@ def finding(severity: str, fix_versions: list[str]) -> dict:
 
 
 class DeliveryImageAuditTests(unittest.TestCase):
-    def test_incomplete_or_duplicate_image_lock_fails(self):
+    def test_binding_rejects_incomplete_duplicate_or_unofficial_image_lock(self):
         with tempfile.TemporaryDirectory() as directory:
             lock = Path(directory) / "images.lock"
             rows = image_lock().splitlines()
-            for malformed in ("\n".join(rows[:-1]), "\n".join([*rows, rows[0]])):
+            for malformed in ("\n".join(rows[:-1]), "\n".join([*rows, rows[0]]),
+                              image_lock().replace(audit.REPOSITORY, "mirror.example.test/")):
                 lock.write_text(malformed)
                 with self.assertRaises(ValueError):
-                    audit.read_lock(lock)
+                    audit.lock_binding(lock, SOURCE, 12, 1)
 
     def test_wrong_release_attempt_stops_before_calling_auditors(self):
         with tempfile.TemporaryDirectory() as directory:

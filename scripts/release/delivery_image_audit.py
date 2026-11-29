@@ -19,17 +19,10 @@ import urllib.parse
 import urllib.request
 
 from gvisor_delivery_findings import GVisorFindings
+from image_lock import image_names, read_image_lock
 
 
 REPOSITORY = "ghcr.io/cofy-x/axern/"
-IMAGES = {
-    "CONTROLD_IMAGE": "controld",
-    "GATEWAYD_IMAGE": "gatewayd",
-    "NODE_ALL_IN_ONE_IMAGE": "node-all-in-one",
-    "POSTGRES_IMAGE": "postgres",
-    "REGISTRY_IMAGE": "registry",
-    "TUNNELD_IMAGE": "tunneld",
-}
 ARCHITECTURES = {"amd64", "arm64"}
 INDEX = "application/vnd.oci.image.index.v1+json"
 INDEX_TYPES = {INDEX, "application/vnd.docker.distribution.manifest.list.v2+json"}
@@ -76,26 +69,10 @@ def load_json(data: bytes) -> dict:
     return decoded
 
 
-def read_lock(path: Path) -> dict[str, str]:
-    with path.open() as lock:
-        raw = lock.read(65_537)
-    require(len(raw) <= 65_536, "Oversized release image lock")
-    references = {}
-    for line in raw.splitlines():
-        key, separator, ref = line.partition("=")
-        repository, separator_ref, digest = ref.partition("@")
-        require(separator and key in IMAGES and key not in references, "Invalid or duplicate image lock key")
-        require(separator_ref and repository == REPOSITORY + IMAGES[key] and valid_digest(digest),
-                "Image lock requires the expected repository and an immutable digest")
-        references[key] = ref
-    require(references.keys() == IMAGES.keys(), "Incomplete delivery image lock")
-    return references
-
-
 def lock_binding(lock: Path, source: str, run_id: int, run_attempt: int) -> dict:
     require(re.fullmatch(r"[0-9a-f]{40}", source) is not None and run_id > 0 and run_attempt > 0,
             "Invalid release run identity")
-    read_lock(lock)
+    read_image_lock(lock, image_names(), registry=REPOSITORY)
     return {"source": source, "run_id": run_id, "run_attempt": run_attempt, "lock_digest": file_digest(lock)}
 
 
@@ -344,9 +321,10 @@ def audit(args, expected: dict) -> int:
             work = Path(directory)
             cache = work / "cache"
             cache.mkdir()
-            for key, ref in read_lock(args.lock).items():
+            names = image_names()
+            for key, ref in read_image_lock(args.lock, names, registry=REPOSITORY).items():
                 repository, index_digest = ref.split("@", maxsplit=1)
-                image = IMAGES[key]
+                image = names[key]
                 registry = Registry(repository, cache, args.blob_seed)
                 index = registry.fetch("manifests", index_digest, MAX_METADATA).read_bytes()
                 (output / f"{image}-index.json").write_bytes(index)
