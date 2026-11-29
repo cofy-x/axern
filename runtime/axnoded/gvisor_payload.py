@@ -60,25 +60,36 @@ def parse_selected(data: bytes, arch: str, upstream: dict) -> dict:
     return selected['members']
 
 
-def upstream_lock(path: pathlib.Path, arch: str) -> dict:
-    values = {}
-    for line in path.read_text().splitlines():
-        if not line or line.startswith('#'):
-            continue
-        match = re.fullmatch(r'(AXERN_GVISOR_[A-Z0-9_]+)=([A-Za-z0-9.-]+)', line)
-        if not match or match[1] in values:
-            raise PayloadError('invalid upstream gVisor lock')
-        values[match[1]] = match[2]
-    try:
-        result = dict(release=values['AXERN_GVISOR_RELEASE'], commit=values['AXERN_GVISOR_COMMIT'],
-                      archive_sha512=values['AXERN_GVISOR_SHA512_' + arch.upper()])
-    except KeyError as error:
-        raise PayloadError('incomplete upstream gVisor lock') from error
-    if (not re.fullmatch(r'[0-9]{8}\.[0-9]+', result['release'])
-            or not re.fullmatch('[0-9a-f]{40}', result['commit'])
-            or not re.fullmatch('[0-9a-f]{128}', result['archive_sha512'])):
-        raise PayloadError('invalid upstream gVisor identity')
-    return result
+class UpstreamLock:
+    """The shell assignment lock pins source provenance and per-platform archive identities."""
+
+    def __init__(self, data: str):
+        self._values = {}
+        for line in data.splitlines():
+            if not line or line.startswith('#'):
+                continue
+            match = re.fullmatch(r'(AXERN_GVISOR_[A-Z0-9_]+)=([A-Za-z0-9.-]+)', line)
+            if not match or match[1] in self._values:
+                raise PayloadError('invalid or duplicate upstream gVisor lock assignment')
+            self._values[match[1]] = match[2]
+        self.release = self._field('RELEASE', r'[0-9]{8}\.[0-9]+')
+        self.commit = self._field('COMMIT', '[0-9a-f]{40}')
+
+    def _field(self, suffix: str, pattern: str) -> str:
+        key = 'AXERN_GVISOR_' + suffix
+        value = self._values.get(key, '')
+        if not re.fullmatch(pattern, value):
+            raise PayloadError('missing or invalid upstream gVisor lock field: ' + key)
+        return value
+
+    def archive_identity(self, arch: str) -> dict:
+        return {'release': self.release, 'commit': self.commit,
+                'archive_sha512': self._field('SHA512_' + arch.upper(), '[0-9a-f]{128}')}
+
+    def source_tag_object(self) -> str:
+        if self._values.get('AXERN_GVISOR_TAG') != 'release-' + self.release:
+            raise PayloadError('gVisor source tag and artifact release do not match')
+        return self._field('TAG_OBJECT', '[0-9a-f]{40}')
 
 
 def check_elf(header: bytes, arch: str, name: str):
@@ -194,7 +205,7 @@ def main():
     parser.add_argument('--destination', type=pathlib.Path)
     args = parser.parse_args()
     try:
-        upstream = upstream_lock(args.upstream_lock, args.arch)
+        upstream = UpstreamLock(args.upstream_lock.read_text()).archive_identity(args.arch)
         members = parse_selected(args.lock.read_bytes(), args.arch, upstream)
         if args.command == 'verify':
             verify_tree(args.source, members, args.arch)

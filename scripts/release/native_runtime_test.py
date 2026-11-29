@@ -55,7 +55,7 @@ class NativeRuntimeTest(unittest.TestCase):
         self.metadata = {
             "architecture": "amd64", "version": "0.12.1", "source_revision": "b" * 40,
             "build_host": {"profile": runtime.REQUIREMENTS["profile"], "libc": ["glibc", "2.39"]},
-            "gvisor": runtime.parse_lock(lock, "amd64"),
+            "gvisor": {"release": "20261102.0", "commit": "a" * 40, "archive_sha512": self.gvisor_digest},
         }
 
     def write_selected_lock(self):
@@ -200,6 +200,14 @@ class NativeRuntimeTest(unittest.TestCase):
     def test_gvisor_pin_mismatch_does_not_publish(self) -> None:
         (self.stage / "runtime/gvisor/runsc").write_bytes((self.stage / "runtime/gvisor/runsc").read_bytes() + b"changed")
         with self.assertRaisesRegex(runtime.BundleError, "selected gVisor payload"):
+            self.package()
+        self.assertFalse(self.archive.exists())
+
+    def test_duplicate_upstream_pin_rejects_the_bundle_before_publication(self) -> None:
+        path = self.stage / "share/axern/gvisor.lock"
+        with path.open("a") as lock:
+            lock.write(f"AXERN_GVISOR_SHA512_AMD64={self.gvisor_digest}\n")
+        with self.assertRaisesRegex(runtime.BundleError, "duplicate"):
             self.package()
         self.assertFalse(self.archive.exists())
 
@@ -435,8 +443,9 @@ class SelectedGVisorTest(unittest.TestCase):
 
     def test_repository_lock_is_consistent_for_both_shipping_architectures(self):
         source = runtime.ROOT / 'runtime/axnoded'
+        lock = runtime.gvisor_payload.UpstreamLock((source / 'gvisor.lock').read_text())
         for arch in runtime.gvisor_payload.MACHINES:
-            upstream = runtime.gvisor_payload.upstream_lock(source / 'gvisor.lock', arch)
+            upstream = lock.archive_identity(arch)
             selected = runtime.gvisor_payload.parse_selected((source / 'gvisor-selected.lock.json').read_bytes(), arch, upstream)
             self.assertEqual(set(selected), runtime.gvisor_payload.MEMBERS)
 
