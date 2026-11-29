@@ -44,7 +44,7 @@ check_tool() {
   test "$(cat "${destination}/${tool}")" = "${tool} ${version} linux_${arch}"
   grep -Fxq "https://github.com/anchore/${tool}/releases/download/v${version}/${tool}_${version}_linux_${arch}.tar.gz" "${AUDIT_REQUESTS}"
 }
-bash "${installer}" source source
+CDPATH=. bash "${installer}" source source
 check_tool source source syft amd64
 test ! -e source/grype
 bash "${installer}" image

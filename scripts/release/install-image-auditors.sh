@@ -17,7 +17,7 @@ case "$(uname -s)/$(uname -m)/${selection}" in
     ;;
 esac
 mkdir -p -- "${destination}"
-destination="$(cd -- "${destination}" && pwd -P)"
+destination="$(CDPATH= cd -- "${destination}" && pwd -P)"
 download_dir="$(mktemp -d)"
 trap 'rm -rf "${download_dir}"' EXIT
 
