@@ -9,13 +9,14 @@ import (
 	apipb "github.com/cofy-x/axern/runtime/axnoded/internal/apipb/v1"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/hostlinux"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/contract"
+	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/internal/containerid"
 	"github.com/sirupsen/logrus"
 )
 
 var conformanceCgroupStopped = hostlinux.ConformanceCgroupStopped
 
 func (r *RunscServiceHandler) DeleteContainer(ctx context.Context, request *apipb.DeleteContainerRequest, options contract.HandlerOptions) (*apipb.DeleteContainerResponse, error) {
-	if r.nativeRecovery && (!validPersistentContainerID(options.ContainerID) || options.ContainerID == "..") {
+	if r.nativeRecovery && !containerid.Valid(options.ContainerID) {
 		return &apipb.DeleteContainerResponse{}, fmt.Errorf("native cleanup requires exact allocation identity")
 	}
 	force := options.ForceDelete || request.Timeout == 0

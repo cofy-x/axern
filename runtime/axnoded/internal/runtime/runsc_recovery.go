@@ -12,6 +12,7 @@ import (
 	apipb "github.com/cofy-x/axern/runtime/axnoded/internal/apipb/v1"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/hostlinux"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/contract"
+	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/internal/containerid"
 )
 
 var killRecoveryCgroup = hostlinux.KillRunscCgroup
@@ -37,7 +38,7 @@ func (r *RunscServiceHandler) transitionRecoveryState(parent context.Context, id
 	if !r.nativeRecovery {
 		return fmt.Errorf("native recovery is disabled")
 	}
-	if !validPersistentContainerID(id) || id == ".." {
+	if !containerid.Valid(id) {
 		return fmt.Errorf("%s requires an exact allocation identity", command)
 	}
 	ctx, cancel := context.WithTimeout(parent, runscForceStopTimeout)
@@ -118,7 +119,7 @@ func syncRuntimeTransitionDirectory(path string) error {
 // and resource claims intact for terminal checkpointing and ordered cleanup.
 func (r *RunscServiceHandler) KillSandbox(parent context.Context, options contract.HandlerOptions) error {
 	id := options.ContainerID
-	if !validPersistentContainerID(id) || id == ".." {
+	if !containerid.Valid(id) {
 		return fmt.Errorf("sandbox fail-stop requires an exact allocation identity")
 	}
 	ctx, cancel := context.WithTimeout(parent, runscForceStopTimeout)
@@ -181,7 +182,7 @@ func (r *RunscServiceHandler) validateRecoveryManifest(ctx context.Context, id s
 // The caller supplies the sole admitted manifest before any recovery cleanup.
 func (r *RunscServiceHandler) VerifySandboxStopped(ctx context.Context, options contract.HandlerOptions) (bool, error) {
 	id := options.ContainerID
-	if !validPersistentContainerID(id) || id == ".." {
+	if !containerid.Valid(id) {
 		return false, fmt.Errorf("sandbox termination verification requires exact allocation identity")
 	}
 	state, err := r.state(ctx, id)

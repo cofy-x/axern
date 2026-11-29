@@ -11,6 +11,7 @@ import (
 	"github.com/cofy-x/axern/runtime/axnoded/internal/cgroup"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/hostlinux"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/contract"
+	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/internal/containerid"
 )
 
 // Read the admitted controls and process membership from the same leaf proved
@@ -21,7 +22,7 @@ func (r *RunscServiceHandler) VerifyAllocationCPUControls(ctx context.Context, i
 	}
 	leaf := manifest.GetRuntimeCgroupPath()
 	parent := manifest.GetCgroupPath()
-	if r.ignoreCgroups || expected.GetCpuShares() == 0 || !validPersistentContainerID(id) || id == ".." ||
+	if r.ignoreCgroups || expected.GetCpuShares() == 0 || !containerid.Valid(id) ||
 		!filepath.IsAbs(parent) || filepath.Clean(parent) != parent || parent == "/" ||
 		leaf != filepath.Join(parent, cgroup.CgroupWorkloadLeafName) {
 		return contract.LostCapability(errors.New("CPU enforcement requires the admitted cgroup and workload leaf"))

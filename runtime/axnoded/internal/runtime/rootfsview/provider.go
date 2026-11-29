@@ -17,6 +17,7 @@ import (
 	"syscall"
 
 	"github.com/cofy-x/axern/runtime/axnoded/internal/observability/metrics"
+	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/internal/containerid"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/internal/durablefile"
 	"github.com/sirupsen/logrus"
 )
@@ -218,7 +219,7 @@ func NewOverlayProvider(filestoreDir string) Provider {
 }
 
 func (p *overlayProvider) Prepare(_ context.Context, containerID string, request Request) (View, error) {
-	if !validContainerID(containerID) {
+	if !containerid.Valid(containerID) {
 		return View{}, fmt.Errorf("invalid container ID for rootfs projection %q", containerID)
 	}
 	if strings.TrimSpace(request.RootDir) == "" {
@@ -446,7 +447,7 @@ func createProjectionDirectory(lowerPath, upperPath string) error {
 }
 
 func (p *overlayProvider) Remove(_ context.Context, containerID string) error {
-	if !validContainerID(containerID) {
+	if !containerid.Valid(containerID) {
 		return fmt.Errorf("invalid container ID for rootfs projection %q", containerID)
 	}
 	if p.filestoreDir == "" {
@@ -456,22 +457,6 @@ func (p *overlayProvider) Remove(_ context.Context, containerID string) error {
 		return fmt.Errorf("cleanup rootfs projection: %w", err)
 	}
 	return nil
-}
-
-func validContainerID(value string) bool {
-	if value == "" || value == "." || filepath.Base(value) != value {
-		return false
-	}
-	for _, character := range value {
-		if character >= 'a' && character <= 'z' ||
-			character >= 'A' && character <= 'Z' ||
-			character >= '0' && character <= '9' ||
-			character == '.' || character == '_' || character == '-' || character == '+' {
-			continue
-		}
-		return false
-	}
-	return true
 }
 
 func ValidateImmutableMountDescriptor(descriptor ImmutableMountDescriptor, rootDir string) error {
