@@ -9,6 +9,7 @@ Use this page to identify the owner of a task and then switch to that module's l
 | `apps/cli`       | Product CLI for Axern control and data-plane workflows                                    | [Contract](../apps/cli/AGENTS.md), [README](../apps/cli/README.md)             |
 | `apps/docs`      | Public documentation website, localized user guides, and publishable documentation assets | [Contract](../apps/docs/AGENTS.md), [README](../apps/docs/README.md)           |
 | `sdk/proto`      | Shared public and internal protobuf contracts and generation entrypoints                  | [README](../sdk/proto/README.md)                                               |
+| `sdk/contracts/v1` | Shared SDK behavior fixtures consumed by all three languages | [SDK user model](../docs/product/sdk-user-model.md#common-contract) |
 | `sdk/go`         | Go SDK                                                                                    | [README](../sdk/go/README.md)                                                  |
 | `sdk/python`     | Python SDK                                                                                | [Contract](../sdk/python/AGENTS.md), [README](../sdk/python/README.md)         |
 | `sdk/typescript` | TypeScript SDK                                                                            | [Contract](../sdk/typescript/AGENTS.md), [README](../sdk/typescript/README.md) |
@@ -29,9 +30,10 @@ Use this page to identify the owner of a task and then switch to that module's l
 
 | Area | Responsibility | Context |
 | :-- | :-- | :-- |
-| `lib/go` | Internal Go libraries shared by Axern services and SDKs | [README](../lib/go/README.md) |
+| `internal/proto` | Generated private Go RPCs and the repository-internal cold restore plan used by control and node maintenance | [RPC sources](../sdk/proto/README.md), [restore plan](../internal/proto/nativebackup/restore.go) |
+| `lib/go` | Internal Go libraries shared by platform components | [README](../lib/go/README.md) |
 | `images/agents` | Layered workload images with shared development tools and official Agent programs | [README](../images/agents/README.md) |
-| `deploy/` | Compose, kind, image, and cloud-neutral Helm deployment surfaces | [Local deployment](../deploy/local/README.md), [Helm chart](../deploy/helm/axern/README.md) |
+| `deploy/` | Native single-host installation, Compose, kind, images, and cloud-neutral Helm deployments | [Native installation](../deploy/standalone/INSTALL.md), [local deployment](../deploy/local/README.md), [Helm chart](../deploy/helm/axern/README.md) |
 | `mk/`, `Makefile` | Root orchestration and thin subsystem wrappers | [Project Overview](project-overview.md), `make help` |
 | `docker/`, `scripts/devbox/`, `.dev/` | Repository Linux development environment and generated local state | [Devbox runbook](../docs/operations/devbox.md) |
 

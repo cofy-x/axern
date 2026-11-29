@@ -13,7 +13,7 @@ Use this document for repository layout, workspace membership, and build orchest
 | `network/`        | Host networking data planes                                                            |
 | `sdk/`            | Public SDKs and protobuf contracts                                                     |
 | `lib/`            | Internal libraries shared by multiple modules                                          |
-| `deploy/`         | Local, kind, image, and Helm deployment surfaces                                       |
+| `deploy/`         | Native single-host, local, kind, image, and Helm deployment surfaces                                       |
 | `images/agents/`  | Layered Agent workload images and their pinned build inputs                            |
 | `mk/`, `Makefile` | Root orchestration and subsystem wrappers                                              |
 | `docs/`           | Product direction, current architecture, durable decisions, verification, and runbooks |
@@ -25,7 +25,7 @@ The [Module Guide](module-guide.md) maps active modules to their local contracts
 
 ## Language Workspaces
 
-Axern keeps four first-class language workspaces. Their configuration files are the authoritative membership lists:
+The workspace manifests define build membership.
 
 | Language   | Manager       | Configuration         |
 | :--------- | :------------ | :-------------------- |
