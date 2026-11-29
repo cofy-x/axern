@@ -7,6 +7,8 @@ import (
 	"time"
 
 	accesskernel "github.com/cofy-x/axern/control/controld/internal/kernel/access"
+	adminkernel "github.com/cofy-x/axern/control/controld/internal/kernel/admin"
+	pgaudit "github.com/cofy-x/axern/control/controld/internal/postgres/audit"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -60,7 +62,14 @@ func (s *Store) BootstrapPlatformAdmin(ctx context.Context, name, displayName, l
 	if _, err := tx.Exec(ctx, `INSERT INTO role_bindings(binding_id,principal_id,scope_type,role,created_by_principal_id,created_at) VALUES($1,$2,'platform','platform_admin',$2,$3)`, bindingID, principalID, now); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO admin_audit_events(event_id,operation,target_type,target_id,operator_reason,actor_principal_id,created_at) VALUES($1,'access.bootstrap','principal',$2,'initial platform administrator',$2,$3)`, `admaudit-`+uuid.NewString(), principalID, now); err != nil {
+	if err := pgaudit.Insert(ctx, tx, adminkernel.AuditEvent{
+		Operation:        adminkernel.AuditOperationBootstrapAccess,
+		TargetType:       adminkernel.AuditTargetPrincipal,
+		TargetID:         principalID,
+		OperatorReason:   "initial platform administrator",
+		ActorPrincipalID: principalID,
+		CreatedAt:        now,
+	}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

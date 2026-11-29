@@ -17,6 +17,7 @@ import (
 	appnode "github.com/cofy-x/axern/control/controld/internal/application/node"
 	apprun "github.com/cofy-x/axern/control/controld/internal/application/run"
 	"github.com/cofy-x/axern/control/controld/internal/placement"
+	pgaudit "github.com/cofy-x/axern/control/controld/internal/postgres/audit"
 	pggateway "github.com/cofy-x/axern/control/controld/internal/postgres/gateway"
 )
 
@@ -28,7 +29,7 @@ func (a *App) buildAPIs() {
 	a.adminAPI = apiadminv1.New(apiadminv1.Dependencies{
 		Now:                        now,
 		AllocationLifecycleRetries: a.adminPG,
-		AdminAuditEvents:           a.adminPG,
+		AdminAuditEvents:           pgaudit.NewReader(a.db),
 		Reliability:                appadmin.NewReliabilityControl(a.adminPG, a.reconcileHealthSnapshot, a.backgroundReconcileTimeout(), health),
 		Nodes:                      appadmin.NewNodeControl(a.adminPG, a.registry, a.heartbeatFreshnessWindow),
 		CapabilityDiagnostics:      a.adminPG,

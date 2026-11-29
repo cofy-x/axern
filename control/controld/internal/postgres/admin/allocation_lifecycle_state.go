@@ -49,16 +49,6 @@ func lockLifecycleRetry(ctx context.Context, tx pgx.Tx, allocationID string, now
 	return &lockedLifecycleRetry{Item: *item, AllocationState: state}, nil
 }
 
-type adminAuditEvent struct {
-	EventID          string
-	Operation        string
-	TargetType       string
-	TargetID         string
-	OperatorReason   string
-	ActorPrincipalID string
-	CreatedAt        time.Time
-}
-
 func loadLifecycleRetry(ctx context.Context, tx pgx.Tx, allocationID string, now time.Time) (*allocationkernel.LifecycleRetryItem, error) {
 	item, ok, err := pgallocation.LoadLifecycleRetry(ctx, tx, allocationID, now)
 	if err != nil {

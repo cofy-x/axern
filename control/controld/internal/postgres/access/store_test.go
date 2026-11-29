@@ -39,6 +39,16 @@ func TestBootstrapResolveAndLastAdministratorGuard(t *testing.T) {
 	if _, err := store.RevokeBinding(ctx, actor.Principal.ID, bindings[0].ID, now); err == nil || !strings.Contains(err.Error(), "last active platform administrator") {
 		t.Fatalf("RevokeBinding(last admin)=%v", err)
 	}
+	var eventCount int
+	if err := db.Pool().QueryRow(ctx, `SELECT count(*) FROM admin_audit_events
+        WHERE actor_principal_id=$1 AND target_id=$1 AND operation='access.bootstrap'
+          AND operator_reason='initial platform administrator' AND created_at=$2`, actor.Principal.ID, now).Scan(&eventCount); err != nil || eventCount != 1 {
+		t.Fatalf("bootstrap audit count = %d, want 1, err = %v", eventCount, err)
+	}
+	if err := db.Pool().QueryRow(ctx, `SELECT count(*) FROM admin_audit_events
+        WHERE target_id=$1 AND operation='role_binding.revoke'`, bindings[0].ID).Scan(&eventCount); err != nil || eventCount != 0 {
+		t.Fatalf("rolled-back revocation audit count = %d, want 0, err = %v", eventCount, err)
+	}
 }
 
 func TestBootstrapSSHCredentialIsAtomicAndNeverReactivated(t *testing.T) {

@@ -11,7 +11,6 @@ import (
 
 	adminkernel "github.com/cofy-x/axern/control/controld/internal/kernel/admin"
 	"github.com/cofy-x/axern/internal/proto/nativebackup"
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -92,10 +91,10 @@ func (s *Store) CommitNativeRestore(ctx context.Context, plan nativebackup.Plan,
 			return err
 		}
 	}
-	for _, audit := range []adminAuditEvent{
-		{EventID: "admaudit-" + uuid.NewString(), Operation: adminkernel.AuditOperationRevokeNode, TargetType: adminkernel.AuditTargetNode,
+	for _, audit := range []adminkernel.AuditEvent{
+		{Operation: adminkernel.AuditOperationRevokeNode, TargetType: adminkernel.AuditTargetNode,
 			TargetID: plan.OldNode, OperatorReason: "native restore to " + plan.NewNode, CreatedAt: now},
-		{EventID: "admaudit-" + uuid.NewString(), Operation: adminkernel.AuditOperationAdmitNode, TargetType: adminkernel.AuditTargetNode,
+		{Operation: adminkernel.AuditOperationAdmitNode, TargetType: adminkernel.AuditTargetNode,
 			TargetID: plan.NewNode, OperatorReason: request.OperatorReason, CreatedAt: now},
 	} {
 		if err := insertAdminAuditEvent(ctx, tx, audit); err != nil {

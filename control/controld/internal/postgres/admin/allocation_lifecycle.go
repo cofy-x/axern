@@ -10,7 +10,6 @@ import (
 	"github.com/cofy-x/axern/control/controld/internal/postgres"
 	pgallocation "github.com/cofy-x/axern/control/controld/internal/postgres/allocation"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -38,8 +37,7 @@ func (s *Store) ForceAllocationLifecycleRetry(ctx context.Context, req allocatio
 		if _, err := lockLifecycleRetry(ctx, tx, req.AllocationID, now); err != nil {
 			return err
 		}
-		if err := insertAdminAuditEvent(ctx, tx, adminAuditEvent{
-			EventID:        "admaudit-" + uuid.NewString(),
+		if err := insertAdminAuditEvent(ctx, tx, adminkernel.AuditEvent{
 			Operation:      adminkernel.AuditOperationForceAllocationLifecycleRetry,
 			TargetType:     adminkernel.AuditTargetAllocation,
 			TargetID:       req.AllocationID,
@@ -86,8 +84,7 @@ func (s *Store) FailAllocationLifecycleRetry(ctx context.Context, req allocation
 		if allocationkernel.IsCleanupState(allocationkernel.ParseLifecycleState(locked.AllocationState)) {
 			return grpcstatus.Errorf(codes.FailedPrecondition, "allocation lifecycle retry %q is already terminal; clear the retry instead", req.AllocationID)
 		}
-		if err := insertAdminAuditEvent(ctx, tx, adminAuditEvent{
-			EventID:        "admaudit-" + uuid.NewString(),
+		if err := insertAdminAuditEvent(ctx, tx, adminkernel.AuditEvent{
 			Operation:      adminkernel.AuditOperationFailAllocationLifecycleRetry,
 			TargetType:     adminkernel.AuditTargetAllocation,
 			TargetID:       req.AllocationID,
@@ -135,8 +132,7 @@ func (s *Store) ClearAllocationLifecycleRetry(ctx context.Context, req allocatio
 		if err := requireRunConvergedForClear(ctx, tx, locked.Item); err != nil {
 			return err
 		}
-		if err := insertAdminAuditEvent(ctx, tx, adminAuditEvent{
-			EventID:        "admaudit-" + uuid.NewString(),
+		if err := insertAdminAuditEvent(ctx, tx, adminkernel.AuditEvent{
 			Operation:      adminkernel.AuditOperationClearAllocationLifecycleRetry,
 			TargetType:     adminkernel.AuditTargetAllocation,
 			TargetID:       req.AllocationID,
