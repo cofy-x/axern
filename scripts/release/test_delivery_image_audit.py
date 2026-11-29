@@ -183,6 +183,26 @@ class DeliveryImageAuditTests(unittest.TestCase):
         blockers = audit.blocker_findings(report)
         self.assertEqual({blocker["severity"] for blocker in blockers}, {"Medium", "High", "Unknown"})
 
+    def test_drifted_report_descriptors_are_rejected(self):
+        descriptor = {"name": "syft", "version": "unrecognized"}
+        with self.assertRaisesRegex(ValueError, "Syft output"):
+            audit.verify_sbom({"descriptor": descriptor}, DIGEST, {}, {})
+        with self.assertRaisesRegex(ValueError, "Grype output"):
+            audit.verify_grype({"descriptor": {**descriptor, "name": "grype"}}, {}, {})
+
+    def test_drifted_scanner_binary_is_rejected_before_scan(self):
+        for wrong_tool in ("syft", "grype"):
+            with self.subTest(tool=wrong_tool), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                for tool, version in audit.TOOL_VERSIONS.items():
+                    binary = root / tool
+                    version = "unrecognized" if tool == wrong_tool else version
+                    binary.write_text("#!/bin/sh\necho '" + json.dumps({"version": version}) + "'\n")
+                    binary.chmod(0o755)
+                with self.assertRaisesRegex(ValueError, f"Unexpected {wrong_tool} version"):
+                    audit.scanner_inputs(root, root, root, {})
+                self.assertFalse((root / "db-status.json").exists())
+
     def test_scanner_failure_retains_raw_output(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

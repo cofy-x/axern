@@ -35,7 +35,10 @@ LAYER_TYPES = {
     "application/vnd.oci.image.layer.v1.tar+gzip": True,
     "application/vnd.docker.image.rootfs.diff.tar.gzip": True,
 }
-TOOL_VERSIONS = {"syft": "1.57.2", "grype": "0.122.1"}
+TOOL_VERSIONS = {
+    name: pin["version"]
+    for name, pin in json.loads(Path(__file__).with_name("audit-tools.json").read_bytes())["delivery"].items()
+}
 MAX_METADATA = 10 * 1024**2
 MAX_LAYER = 2 * 1024**3
 

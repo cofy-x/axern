@@ -1,28 +1,31 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-destination="$(realpath -m "${1:?usage: install-image-auditors.sh BIN_DIRECTORY [syft]}")"
+destination="${1:?usage: install-image-auditors.sh BIN_DIRECTORY [all|syft|source]}"
+pins="$(dirname -- "${BASH_SOURCE[0]}")/audit-tools.json"
 selection="${2-all}"
+profile=delivery
+tools=(syft)
 case "$(uname -s)/$(uname -m)/${selection}" in
-  Linux/x86_64/all|Linux/x86_64/syft)
-    arch=amd64
-    syft_sha256=ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
-    ;;
-  Linux/aarch64/syft)
-    arch=arm64
-    syft_sha256=8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6
-    ;;
+  Linux/x86_64/all) arch=amd64; tools+=(grype) ;;
+  Linux/x86_64/syft) arch=amd64 ;;
+  Linux/aarch64/syft) arch=arm64 ;;
+  Linux/x86_64/source) arch=amd64; profile=source ;;
   *)
-    echo "Use Linux amd64 for the image auditors, or Linux amd64/arm64 for Syft alone." >&2
+    echo "Use Linux amd64 for all or source, or Linux amd64/arm64 for syft." >&2
     exit 1
     ;;
 esac
-mkdir -p "${destination}"
+mkdir -p -- "${destination}"
+destination="$(cd -- "${destination}" && pwd -P)"
 download_dir="$(mktemp -d)"
 trap 'rm -rf "${download_dir}"' EXIT
 
 install_auditor() {
-  local name="$1" version="$2" checksum="$3" archive
+  local name="$1" pin version checksum archive
+  pin="$(jq -er --arg profile "${profile}" --arg name "${name}" --arg platform "linux_${arch}" \
+    '.[$profile][$name] | [.version, .[$platform]] | select(all(.[]; type == "string")) | @tsv' "${pins}")"
+  IFS=$'\t' read -r version checksum <<< "${pin}"
   archive="${download_dir}/${name}_${version}_linux_${arch}.tar.gz"
   curl --proto '=https' --proto-redir '=https' --fail --location --retry 3 \
     --output "${archive}" "https://github.com/anchore/${name}/releases/download/v${version}/${archive##*/}"
@@ -31,7 +34,6 @@ install_auditor() {
   install -m 0755 "${download_dir}/${name}" "${destination}/${name}"
 }
 
-install_auditor syft 1.57.2 "${syft_sha256}"
-if [[ "${selection}" == all ]]; then
-  install_auditor grype 0.122.1 f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538
-fi
+for tool in "${tools[@]}"; do
+  install_auditor "${tool}"
+done

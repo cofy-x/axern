@@ -28,15 +28,7 @@ jobs:
         run: |
           go install github.com/zricethezav/gitleaks/v8@v8.30.1
           audit_bin="${RUNNER_TEMP}/source-audit-bin"
-          syft_archive="${RUNNER_TEMP}/syft_1.49.0_linux_amd64.tar.gz"
-          mkdir -p "${audit_bin}"
-          curl --fail --location --retry 3 \
-            --output "${syft_archive}" \
-            https://github.com/anchore/syft/releases/download/v1.49.0/syft_1.49.0_linux_amd64.tar.gz
-          printf '%s  %s\n' \
-            7aa2f03ee92739cf643279ba3990548b9925d4e22cae13f46831ee62821147fe \
-            "${syft_archive}" | sha256sum --check --strict
-          tar -xzf "${syft_archive}" -C "${audit_bin}" syft
+          bash scripts/release/install-image-auditors.sh "${audit_bin}" source
           printf '%s\n' "$(go env GOPATH)/bin" "${audit_bin}" >> "${GITHUB_PATH}"
 
       - name: Check public source baseline

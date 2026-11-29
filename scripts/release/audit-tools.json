@@ -1,0 +1,19 @@
+{
+  "source": {
+    "syft": {
+      "version": "1.49.0",
+      "linux_amd64": "7aa2f03ee92739cf643279ba3990548b9925d4e22cae13f46831ee62821147fe"
+    }
+  },
+  "delivery": {
+    "syft": {
+      "version": "1.57.2",
+      "linux_amd64": "ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b",
+      "linux_arm64": "8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6"
+    },
+    "grype": {
+      "version": "0.122.1",
+      "linux_amd64": "f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538"
+    }
+  }
+}

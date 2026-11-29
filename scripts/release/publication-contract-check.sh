@@ -5,6 +5,7 @@ AXERN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 python3 "${AXERN_ROOT}/scripts/release/sdk_publication_readiness_test.py"
 python3 "${AXERN_ROOT}/scripts/release/homebrew_formula_reconcile_test.py"
 python3 -m unittest discover -s "${AXERN_ROOT}/scripts/release" -p test_delivery_image_audit.py
+bash "${AXERN_ROOT}/scripts/release/install-image-auditors-test.sh"
 bash "${AXERN_ROOT}/scripts/release/publication-recovery-test.sh"
 
 python3 - "${AXERN_ROOT}" <<'PY'
