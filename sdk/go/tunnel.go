@@ -9,6 +9,7 @@ import (
 
 	tunnelcontrolv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
 	"github.com/cofy-x/axern/sdk/go/internal/tunnelrelay"
+	"github.com/cofy-x/axern/sdk/go/tunnelstate"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
 )
@@ -292,10 +293,8 @@ func (t *SandboxTunnel) waitClientPeer(ctx context.Context, sessionID string, ti
 		if err != nil {
 			return err
 		}
-		for _, event := range events {
-			if event.GetEventType() == tunnelcontrolv1.TunnelSessionEventType_TUNNEL_SESSION_EVENT_TYPE_CLIENT_CONNECTED {
-				return nil
-			}
+		if tunnelstate.LatestPeers(events).Client == tunnelstate.Connected {
+			return nil
 		}
 		select {
 		case <-ctx.Done():

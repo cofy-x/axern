@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tunnelcontrolv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
+	"github.com/cofy-x/axern/sdk/go/tunnelstate"
 )
 
 type ForwardParams struct {
@@ -153,19 +154,11 @@ func (c Control) waitClientPeerConnectedOrConnectorExit(ctx context.Context, ses
 }
 
 func (c Control) clientPeerConnected(ctx context.Context, sessionID string) (bool, error) {
-	resp, err := c.client.ListTunnelSessionEvents(ctx, &tunnelcontrolv1.ListTunnelSessionEventsRequest{
-		SessionID: sessionID,
-		Limit:     50,
-	})
+	resp, err := c.Events(ctx, sessionID, 50)
 	if err != nil {
 		return false, err
 	}
-	for _, event := range resp.GetEvents() {
-		if event.GetEventType() == tunnelcontrolv1.TunnelSessionEventType_TUNNEL_SESSION_EVENT_TYPE_CLIENT_CONNECTED {
-			return true, nil
-		}
-	}
-	return false, nil
+	return tunnelstate.LatestPeers(resp.GetEvents()).Client == tunnelstate.Connected, nil
 }
 
 func (c Control) revokeIfActive(ctx context.Context, sessionID, reason string) error {

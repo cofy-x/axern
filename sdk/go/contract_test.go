@@ -15,6 +15,7 @@ import (
 	"github.com/cofy-x/axern/sdk/go/clientconfig"
 	environmentv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/environment/v1"
 	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
+	tunnelv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
 	workspacev1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/workspace/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -331,6 +332,46 @@ func TestSharedSandboxCleanupContract(t *testing.T) {
 			}
 			if len(submitted) != 1 || submitted[0].GetEnvironmentID() != environmentID || submitted[0].GetWorkspaceID() != scenario.WorkspaceID {
 				t.Fatalf("unexpected Run submissions: %v", submitted)
+			}
+		})
+	}
+}
+
+func TestOpenTunnelUsesLatestClientPeerEvent(t *testing.T) {
+	var histories struct {
+		Disconnected []string
+		Reconnected  []string
+	}
+	loadContract(t, "tunnel_peer_events.json", &histories)
+	for _, tc := range []struct {
+		name   string
+		events []string
+		ready  bool
+	}{
+		{"disconnected", histories.Disconnected, false},
+		{"reconnected", histories.Reconnected, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if len(tc.events) == 0 {
+				t.Fatal("missing event history")
+			}
+			fake := &fakeAxernServer{}
+			for _, name := range tc.events {
+				value, ok := tunnelv1.TunnelSessionEventType_value[name]
+				if !ok {
+					t.Fatalf("unknown event type %q", name)
+				}
+				fake.tunnelEvents = append(fake.tunnelEvents, &tunnelv1.TunnelSessionEvent{EventType: tunnelv1.TunnelSessionEventType(value)})
+			}
+			ctx, sandbox := startTunnelTest(t, fake)
+			defer sandbox.Close(ctx)
+			tunnel, err := sandbox.OpenTunnel(ctx, TunnelOptions{Upstream: "127.0.0.1:8080", ReadyTimeout: 50 * time.Millisecond})
+			if tc.ready {
+				if err != nil || tunnel == nil || tunnel.SessionID() != "tun-1" {
+					t.Fatalf("open reconnected tunnel = %v, error = %v", tunnel, err)
+				}
+			} else if err == nil || tunnel != nil || fake.revokedTunnelSessionID != "tun-1" {
+				t.Fatalf("open disconnected tunnel = %v, error = %v, revoked = %q", tunnel, err, fake.revokedTunnelSessionID)
 			}
 		})
 	}

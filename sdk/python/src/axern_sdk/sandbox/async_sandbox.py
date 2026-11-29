@@ -6,8 +6,8 @@ import asyncio
 import time
 from collections.abc import AsyncIterator, Callable, Iterable
 
-from axern.control.tunnel.v1 import tunnel_pb2
 from axern_sdk._internal.resources import ResourceQuantity
+from axern_sdk._internal.tunnel_events import client_connected
 from axern_sdk.async_client import AsyncAxernClient
 from axern_sdk.errors import SandboxLifecycleError, SandboxNotStartedError, SandboxTimeoutError
 from axern_sdk.node import (
@@ -407,11 +407,7 @@ class AsyncSandbox(
                     f"tunnel connector failed: {self._connector.error}"
                 ) from self._connector.error
             events = await self._client.list_tunnel_events(session_id, limit=50)
-            if any(
-                event.event_type
-                == tunnel_pb2.TUNNEL_SESSION_EVENT_TYPE_CLIENT_CONNECTED
-                for event in events
-            ):
+            if client_connected(events):
                 return
             await asyncio.sleep(0.25)
         raise SandboxTimeoutError(
