@@ -65,14 +65,14 @@ func (a *Accessor) SandboxdDiagnostics(ctx context.Context, id string, full bool
 	if id == "" {
 		return SandboxdDiagnostics{}, fmt.Errorf("sandboxd diagnostics requires container id")
 	}
-	diagnostics, err := a.DiagnosticsWire(ctx, id, full)
+	diagnostics, err := a.diagnosticsWire(ctx, id, full)
 	if err != nil {
 		return SandboxdDiagnostics{}, err
 	}
-	return SandboxdDiagnosticsFromWire(diagnostics)
+	return sandboxdDiagnosticsFromWire(diagnostics)
 }
 
-func SandboxdDiagnosticsFromWire(diagnostics wire.DiagnosticsResponse) (SandboxdDiagnostics, error) {
+func sandboxdDiagnosticsFromWire(diagnostics wire.DiagnosticsResponse) (SandboxdDiagnostics, error) {
 	raw, err := json.Marshal(diagnostics)
 	if err != nil {
 		return SandboxdDiagnostics{}, fmt.Errorf("marshal sandboxd diagnostics: %w", err)

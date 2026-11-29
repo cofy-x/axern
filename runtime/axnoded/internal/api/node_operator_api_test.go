@@ -11,6 +11,7 @@ import (
 	runtimev1 "github.com/cofy-x/axern/runtime/axnoded/internal/apipb/v1"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/nodeinventory"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/service"
+	"github.com/cofy-x/axern/runtime/axnoded/internal/service/sandboxaccess"
 	nodesandboxv1 "github.com/cofy-x/axern/sdk/go/gen/axern/node/sandbox/v1"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -58,32 +59,32 @@ func (f *fakeNodeOperatorService) ForceCleanupAllocation(_ context.Context, allo
 	f.forceReason = reason
 	return nil
 }
-func (f *fakeNodeOperatorService) SandboxdDiagnostics(ctx context.Context, containerID string, full bool) (service.SandboxdDiagnostics, error) {
+func (f *fakeNodeOperatorService) SandboxdDiagnostics(ctx context.Context, containerID string, full bool) (sandboxaccess.SandboxdDiagnostics, error) {
 	_ = ctx
 	f.diagnosticsID = containerID
 	f.diagnosticsFull = full
-	return service.SandboxdDiagnostics{
+	return sandboxaccess.SandboxdDiagnostics{
 		GeneratedAt: time.Unix(1710000002, 0).UTC(),
 		Ready:       true,
 		Detail:      "full",
-		Status: service.SandboxdDiagnosticsStatus{
+		Status: sandboxaccess.SandboxdDiagnosticsStatus{
 			DaemonPID:     42,
 			UptimeSeconds: 3.5,
 			SocketPath:    "/tmp/sandboxd.sock",
 			UserState:     "running",
 		},
 		Capabilities: []string{"health", "status", "process"},
-		Providers: []service.SandboxdProvider{
+		Providers: []sandboxaccess.SandboxdProvider{
 			{
 				Name:         "process",
 				State:        "available",
 				Available:    true,
 				Capabilities: []string{"process"},
-				Dependencies: []service.SandboxdProviderDependency{{Name: "procfs", Available: true}},
+				Dependencies: []sandboxaccess.SandboxdProviderDependency{{Name: "procfs", Available: true}},
 			},
 		},
-		ProviderSummary: service.SandboxdProviderSummary{Total: 1, Available: 1},
-		ProcessSummary:  service.SandboxdProcessSummary{Total: 2, Running: 1, Exited: 1},
+		ProviderSummary: sandboxaccess.SandboxdProviderSummary{Total: 1, Available: 1},
+		ProcessSummary:  sandboxaccess.SandboxdProcessSummary{Total: 2, Running: 1, Exited: 1},
 		RawJSON:         `{"ready":true}`,
 	}, nil
 }

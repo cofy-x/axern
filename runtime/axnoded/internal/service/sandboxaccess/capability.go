@@ -43,10 +43,10 @@ func (a *Accessor) SandboxCapabilityStatus(ctx context.Context, containerID stri
 	if err != nil {
 		return SandboxCapabilityStatus{}, err
 	}
-	return SandboxCapabilityStatusFromDiagnostics(diagnostics), nil
+	return sandboxCapabilityStatusFromDiagnostics(diagnostics), nil
 }
 
-func SandboxCapabilityStatusFromDiagnostics(diagnostics SandboxdDiagnostics) SandboxCapabilityStatus {
+func sandboxCapabilityStatusFromDiagnostics(diagnostics SandboxdDiagnostics) SandboxCapabilityStatus {
 	return SandboxCapabilityStatus{
 		Ready:           diagnostics.Ready,
 		Capabilities:    append([]string(nil), diagnostics.Capabilities...),

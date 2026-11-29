@@ -38,7 +38,7 @@ func (a *Accessor) ClientForCapability(ctx context.Context, id string, capabilit
 	return target.Client, nil
 }
 
-func (a *Accessor) DiagnosticsWire(ctx context.Context, id string, full bool) (wire.DiagnosticsResponse, error) {
+func (a *Accessor) diagnosticsWire(ctx context.Context, id string, full bool) (wire.DiagnosticsResponse, error) {
 	target, err := a.gatewayTarget(ctx, id)
 	if err != nil {
 		return wire.DiagnosticsResponse{}, err
@@ -80,7 +80,7 @@ func (a *Accessor) diagnosticsSummary(ctx context.Context, client *runtimesandbo
 }
 
 func (a *Accessor) DiagnosticsFailureDetail(ctx context.Context, id string) string {
-	diagnostics, err := a.DiagnosticsWire(ctx, id, false)
+	diagnostics, err := a.diagnosticsWire(ctx, id, false)
 	if err != nil {
 		return ""
 	}

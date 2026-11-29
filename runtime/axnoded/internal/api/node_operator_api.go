@@ -8,6 +8,7 @@ import (
 	nodeoperatorv1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/node/operator/v1"
 	runtimev1 "github.com/cofy-x/axern/runtime/axnoded/internal/apipb/v1"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/service"
+	"github.com/cofy-x/axern/runtime/axnoded/internal/service/sandboxaccess"
 	"github.com/cofy-x/axern/runtime/axnoded/pkg/errord"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -396,7 +397,7 @@ func localAllocationFromContainer(container *runtimev1.ContainerStatus) *nodeope
 	}
 }
 
-func localAllocationDiagnostics(allocationID string, diagnostics service.SandboxdDiagnostics) *nodeoperatorv1.GetAllocationDiagnosticsResponse {
+func localAllocationDiagnostics(allocationID string, diagnostics sandboxaccess.SandboxdDiagnostics) *nodeoperatorv1.GetAllocationDiagnosticsResponse {
 	var generatedAt *timestamppb.Timestamp
 	if !diagnostics.GeneratedAt.IsZero() {
 		generatedAt = timestamppb.New(diagnostics.GeneratedAt)
@@ -418,7 +419,7 @@ func localAllocationDiagnostics(allocationID string, diagnostics service.Sandbox
 	}
 }
 
-func localAllocationDiagnosticProviders(items []service.SandboxdProvider) []*nodeoperatorv1.SandboxdProvider {
+func localAllocationDiagnosticProviders(items []sandboxaccess.SandboxdProvider) []*nodeoperatorv1.SandboxdProvider {
 	out := make([]*nodeoperatorv1.SandboxdProvider, 0, len(items))
 	for _, item := range items {
 		out = append(out, &nodeoperatorv1.SandboxdProvider{
@@ -436,7 +437,7 @@ func localAllocationDiagnosticProviders(items []service.SandboxdProvider) []*nod
 	return out
 }
 
-func localAllocationDiagnosticProviderDependencies(items []service.SandboxdProviderDependency) []*nodeoperatorv1.SandboxdProviderDependency {
+func localAllocationDiagnosticProviderDependencies(items []sandboxaccess.SandboxdProviderDependency) []*nodeoperatorv1.SandboxdProviderDependency {
 	out := make([]*nodeoperatorv1.SandboxdProviderDependency, 0, len(items))
 	for _, item := range items {
 		out = append(out, &nodeoperatorv1.SandboxdProviderDependency{Name: item.Name, Available: item.Available, Reason: item.Reason})
@@ -444,7 +445,7 @@ func localAllocationDiagnosticProviderDependencies(items []service.SandboxdProvi
 	return out
 }
 
-func localAllocationDiagnosticProviderSummary(summary service.SandboxdProviderSummary) *nodeoperatorv1.SandboxdProviderSummary {
+func localAllocationDiagnosticProviderSummary(summary sandboxaccess.SandboxdProviderSummary) *nodeoperatorv1.SandboxdProviderSummary {
 	return &nodeoperatorv1.SandboxdProviderSummary{
 		Total:       int32(summary.Total),
 		Available:   int32(summary.Available),
@@ -453,7 +454,7 @@ func localAllocationDiagnosticProviderSummary(summary service.SandboxdProviderSu
 	}
 }
 
-func localAllocationDiagnosticProcessSummary(summary service.SandboxdProcessSummary) *nodeoperatorv1.SandboxdProcessSummary {
+func localAllocationDiagnosticProcessSummary(summary sandboxaccess.SandboxdProcessSummary) *nodeoperatorv1.SandboxdProcessSummary {
 	return &nodeoperatorv1.SandboxdProcessSummary{
 		Total:    int32(summary.Total),
 		Starting: int32(summary.Starting),

@@ -3,7 +3,7 @@ package api
 import (
 	"context"
 
-	"github.com/cofy-x/axern/runtime/axnoded/internal/service"
+	"github.com/cofy-x/axern/runtime/axnoded/internal/service/sandboxaccess"
 	nodesandboxv1 "github.com/cofy-x/axern/sdk/go/gen/axern/node/sandbox/v1"
 )
 
@@ -19,7 +19,7 @@ func (s *nodeSandboxServer) CapabilityStatus(ctx context.Context, req *nodesandb
 	return apiCapabilityStatus(status), nil
 }
 
-func apiCapabilityStatus(status service.SandboxCapabilityStatus) *nodesandboxv1.CapabilityStatusResponse {
+func apiCapabilityStatus(status sandboxaccess.SandboxCapabilityStatus) *nodesandboxv1.CapabilityStatusResponse {
 	return &nodesandboxv1.CapabilityStatusResponse{
 		Ready:           status.Ready,
 		Capabilities:    append([]string(nil), status.Capabilities...),
@@ -28,7 +28,7 @@ func apiCapabilityStatus(status service.SandboxCapabilityStatus) *nodesandboxv1.
 	}
 }
 
-func apiCapabilityProviders(items []service.SandboxCapabilityProvider) []*nodesandboxv1.CapabilityProviderStatus {
+func apiCapabilityProviders(items []sandboxaccess.SandboxCapabilityProvider) []*nodesandboxv1.CapabilityProviderStatus {
 	out := make([]*nodesandboxv1.CapabilityProviderStatus, 0, len(items))
 	for _, item := range items {
 		out = append(out, &nodesandboxv1.CapabilityProviderStatus{
@@ -44,7 +44,7 @@ func apiCapabilityProviders(items []service.SandboxCapabilityProvider) []*nodesa
 	return out
 }
 
-func apiCapabilityRequirements(items []service.SandboxCapabilityRequirement) []*nodesandboxv1.CapabilityProviderDependencyStatus {
+func apiCapabilityRequirements(items []sandboxaccess.SandboxCapabilityRequirement) []*nodesandboxv1.CapabilityProviderDependencyStatus {
 	out := make([]*nodesandboxv1.CapabilityProviderDependencyStatus, 0, len(items))
 	for _, item := range items {
 		out = append(out, &nodesandboxv1.CapabilityProviderDependencyStatus{
@@ -56,7 +56,7 @@ func apiCapabilityRequirements(items []service.SandboxCapabilityRequirement) []*
 	return out
 }
 
-func apiCapabilityProviderSummary(summary service.SandboxCapabilityProviderSummary) *nodesandboxv1.CapabilityProviderSummary {
+func apiCapabilityProviderSummary(summary sandboxaccess.SandboxCapabilityProviderSummary) *nodesandboxv1.CapabilityProviderSummary {
 	return &nodesandboxv1.CapabilityProviderSummary{
 		Total:       int32(summary.Total),
 		Available:   int32(summary.Available),

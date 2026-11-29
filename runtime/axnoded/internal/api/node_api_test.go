@@ -15,6 +15,7 @@ import (
 	controlplane "github.com/cofy-x/axern/runtime/axnoded/internal/controlplane"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/nodeinventory"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/service"
+	"github.com/cofy-x/axern/runtime/axnoded/internal/service/sandboxaccess"
 	filev1 "github.com/cofy-x/axern/sdk/go/gen/axern/common/file/v1"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 	nodesandboxv1 "github.com/cofy-x/axern/sdk/go/gen/axern/node/sandbox/v1"
@@ -126,25 +127,25 @@ func (f *fakeNodeSandboxService) Exec(ctx context.Context, req *runtimev1.ExecRe
 	return &runtimev1.ExecResponse{ExitCode: 0, Stdout: []byte("ok\n")}, nil
 }
 
-func (f *fakeNodeSandboxService) SandboxCapabilityStatus(ctx context.Context, containerID string) (service.SandboxCapabilityStatus, error) {
+func (f *fakeNodeSandboxService) SandboxCapabilityStatus(ctx context.Context, containerID string) (sandboxaccess.SandboxCapabilityStatus, error) {
 	_ = ctx
 	f.capabilityStatusIDs = append(f.capabilityStatusIDs, containerID)
-	return service.SandboxCapabilityStatus{
+	return sandboxaccess.SandboxCapabilityStatus{
 		Ready:        true,
 		Capabilities: []string{"health", "status", "process", "pty", "computer_use"},
-		Providers: []service.SandboxCapabilityProvider{{
+		Providers: []sandboxaccess.SandboxCapabilityProvider{{
 			Name:         "computer_use",
 			State:        "degraded",
 			Available:    true,
 			Capabilities: []string{"computer_use"},
 			Backend:      "x11",
 			Reason:       "window manager degraded",
-			Dependencies: []service.SandboxCapabilityRequirement{{
+			Dependencies: []sandboxaccess.SandboxCapabilityRequirement{{
 				Name:      "xdotool",
 				Available: true,
 			}},
 		}},
-		ProviderSummary: service.SandboxCapabilityProviderSummary{
+		ProviderSummary: sandboxaccess.SandboxCapabilityProviderSummary{
 			Total:    1,
 			Degraded: 1,
 		},
