@@ -85,7 +85,7 @@ for state in committed staged unstaged; do
 done
 
 # Ignored logs stay local. A forced addition fails for both the index and an
-# explicit candidate revision, and staging its removal repairs the index.
+# explicit revision. Deleting it later still exposes the original commit.
 fixture="${work_dir}/deletion-staged"
 mkdir -p "${fixture}/work"
 printf '/work/\n' >"${fixture}/.gitignore"
@@ -106,7 +106,10 @@ git -C "${fixture}" commit --quiet -m 'fixture with tracked scratch file'
 revision=$(git -C "${fixture}" rev-parse HEAD)
 git -C "${fixture}" rm --cached --quiet work/verify.log
 assert_work_rejected --head "${revision}"
-bash "${planner}" --base "${base}" --plan >/dev/null
+git -C "${fixture}" commit --quiet -m 'remove scratch file'
+assert_work_rejected
+# A cleanup of a file already published on the base is a valid change.
+bash "${planner}" --base "${revision}" --plan >/dev/null
 
 # Git can report only the destination name by default. A move from data-plane
 # code to a scoped path still needs the data-plane gate.
