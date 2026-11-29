@@ -109,6 +109,16 @@ done
 # a planner which prints the right scope but runs SDK or Docker checks anyway.
 make() { printf 'mock_make=%s\n' "$*"; }
 export -f make
+printf '%s\n' runtime/axnoded/internal/service/service.go >"${work_dir}/go.paths"
+"${PLAN}" --paths-file "${work_dir}/go.paths" >"${work_dir}/go.out"
+grep -Fxq 'mock_make=axnoded-check-architecture' "${work_dir}/go.out"
+printf '%s\n' control/controld/internal/postgres/store.go >>"${work_dir}/go.paths"
+"${PLAN}" --paths-file "${work_dir}/go.paths" >"${work_dir}/go.out"
+grep -Fxq 'mock_make=go-check-architecture' "${work_dir}/go.out"
+if grep -Fxq 'mock_make=axnoded-check-architecture' "${work_dir}/go.out"; then
+  echo 'node boundary check ran twice' >&2
+  exit 1
+fi
 printf '%s\n' images/agents/build.py >"${work_dir}/agent-execution.paths"
 "${PLAN}" --paths-file "${work_dir}/agent-execution.paths" >"${work_dir}/agent-execution.out"
 grep -Fx 'mock_make=agent-images-check' "${work_dir}/agent-execution.out" >/dev/null

@@ -180,8 +180,12 @@ for group in "${fast_groups[@]}"; do
     agent-images) run make agent-images-check ;;
     docs-site) run make docs-check ;;
     proto) run make -C sdk/proto lint; run make proto-generated-check ;;
-    go) run make test-go; run make lint-go ;;
-    axnoded) run make axnoded-check-architecture; run make -C runtime/axnoded test-host; run make -C runtime/axnoded vet ;;
+    go) run make go-check-architecture; run make test-go; run make lint-go ;;
+    axnoded)
+      if [[ "${root_go}" != true ]]; then run make axnoded-check-architecture; fi
+      run make -C runtime/axnoded test-host
+      run make -C runtime/axnoded vet
+      ;;
     egressd) run make egressd-verify ;;
     bpfnet) run make -C network/bpfnet test ;;
     typescript) run make test-ts; run make lint-ts ;;

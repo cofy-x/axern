@@ -4,6 +4,7 @@ CONTROLD_DIR := control/controld
 	controld-help \
 	controld-build \
 	controld-test \
+	controld-check-architecture \
 	controld-postgres-test \
 	controld-fmt \
 	controld-vet
@@ -16,6 +17,9 @@ controld-build: ## Build the controld daemon
 
 controld-test: ## Run controld tests
 	@$(call run_subsystem_make,$(CONTROLD_DIR),test)
+
+controld-check-architecture: ## Verify controld package boundary constraints
+	@$(call run_subsystem_make,$(CONTROLD_DIR),check-architecture)
 
 controld-postgres-test: ## Run controld tests against an ephemeral PostgreSQL
 	bash $(ROOTDIR)/scripts/controld-postgres-test.sh
