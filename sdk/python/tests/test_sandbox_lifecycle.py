@@ -30,7 +30,7 @@ from axern_sdk import (
     SecretFile,
 )
 import axern_sdk.client as client_module
-from axern_sdk.client import _resource_spec
+from axern_sdk._internal.resources import resource_spec
 from fakes import _AsyncFakeClient, _FakeClient, _FakeConnector
 
 
@@ -232,10 +232,10 @@ class SandboxTest(unittest.TestCase):
         ):
             with self.subTest(kwargs=kwargs):
                 with self.assertRaises(ValueError):
-                    _resource_spec(**kwargs)
+                    resource_spec(**kwargs)
 
     def test_resource_spec_parses_friendly_values(self) -> None:
-        resources = _resource_spec(
+        resources = resource_spec(
             request_cpu=0.5,
             request_memory="128Mi",
             request_ephemeral_storage="256Mi",

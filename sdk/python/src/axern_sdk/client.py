@@ -11,7 +11,6 @@ from typing import BinaryIO, Callable, TypeVar
 import grpc
 from google.protobuf import duration_pb2
 
-from axern.control.capability.v1 import capability_pb2
 from axern.control.common.v1 import common_pb2
 from axern.control.environment.v1 import environment_pb2, environment_pb2_grpc
 from axern.control.run.v1 import run_pb2, run_pb2_grpc
@@ -20,8 +19,8 @@ from axern.node.sandbox.v1 import node_pb2, node_pb2_grpc
 from axern.control.tunnel.v1 import tunnel_pb2, tunnel_pb2_grpc
 from axern_sdk._internal.channel import control_channel
 from axern_sdk._internal.errors import sandbox_rpc_error
-from axern_sdk._internal.resources import ResourceQuantity, cpu_milli, memory_bytes
-from axern_sdk._internal.specs import environment_spec, execution_projections
+from axern_sdk._internal.resources import ResourceQuantity
+from axern_sdk._internal.specs import environment_spec, execution_projections, run_request
 from axern_sdk.context import load_context
 from axern_sdk.errors import SandboxLifecycleError, SandboxTimeoutError
 from axern_sdk.network_policy import NetworkPolicy
@@ -65,17 +64,6 @@ def _write_all(destination: BinaryIO, data: bytes) -> None:
         remaining = remaining[written:]
 
 
-def _extension_capability_requirements(
-    values: dict[str, str] | None,
-) -> list[capability_pb2.ExtensionCapabilityRequirement]:
-    return [
-        capability_pb2.ExtensionCapabilityRequirement(
-            capability=capability_pb2.ExtensionCapability(name=name, value=value),
-        )
-        for name, value in sorted((values or {}).items())
-    ]
-
-
 def _is_transient_stream_code(code: grpc.StatusCode) -> bool:
     return code in {grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED}
 
@@ -86,63 +74,6 @@ def _run_is_terminal(run: run_pb2.Run) -> bool:
         run_pb2.RUN_STATUS_FAILED,
         run_pb2.RUN_STATUS_CANCELLED,
     }
-
-
-def _resource_spec(
-    *,
-    request_cpu: ResourceQuantity = "",
-    request_memory: ResourceQuantity = "",
-    request_ephemeral_storage: ResourceQuantity = "",
-    limit_cpu: ResourceQuantity = "",
-    limit_memory: ResourceQuantity = "",
-    limit_ephemeral_storage: ResourceQuantity = "",
-) -> common_pb2.ResourceSpec | None:
-    request_cpu_milli = cpu_milli("request_cpu", request_cpu)
-    request_memory_bytes = memory_bytes("request_memory", request_memory)
-    request_ephemeral_storage_bytes = memory_bytes(
-        "request_ephemeral_storage", request_ephemeral_storage
-    )
-    limit_cpu_milli = cpu_milli("limit_cpu", limit_cpu)
-    limit_memory_bytes = memory_bytes("limit_memory", limit_memory)
-    limit_ephemeral_storage_bytes = memory_bytes(
-        "limit_ephemeral_storage", limit_ephemeral_storage
-    )
-
-    resources = common_pb2.ResourceSpec()
-    if (
-        request_cpu_milli > 0
-        or request_memory_bytes > 0
-        or request_ephemeral_storage_bytes > 0
-    ):
-        resources.requests.cpu_milli = request_cpu_milli
-        resources.requests.memory_bytes = request_memory_bytes
-        resources.requests.ephemeral_storage_bytes = request_ephemeral_storage_bytes
-    if (
-        limit_cpu_milli > 0
-        or limit_memory_bytes > 0
-        or limit_ephemeral_storage_bytes > 0
-    ):
-        resources.limits.cpu_milli = limit_cpu_milli
-        resources.limits.memory_bytes = limit_memory_bytes
-        resources.limits.ephemeral_storage_bytes = limit_ephemeral_storage_bytes
-    if not resources.HasField("requests") and not resources.HasField("limits"):
-        return None
-    return resources
-
-
-def _declared_output_protos(
-    values: Iterable[DeclaredOutput] | None,
-) -> list[common_pb2.DeclaredOutput]:
-    formats = {
-        DeclaredOutputFormat.FILE: common_pb2.DECLARED_OUTPUT_FORMAT_FILE,
-        DeclaredOutputFormat.TAR: common_pb2.DECLARED_OUTPUT_FORMAT_TAR,
-    }
-    return [
-        common_pb2.DeclaredOutput(
-            path=value.path, format=formats[value.format], media_type=value.media_type
-        )
-        for value in values or ()
-    ]
 
 
 def _sealed_output(value: node_pb2.SealedOutput) -> SealedOutput:
@@ -473,55 +404,34 @@ class AxernClient:
         labels: dict[str, str] | None = None,
         timeout: float | None = 120.0,
     ) -> run_pb2.Run:
-        image_mount_protos, secret_env_protos, secret_file_protos = (
-            execution_projections(
-                image_mounts=image_mounts,
-                secret_env=secret_env,
-                secret_files=secret_files,
-            )
+        mounts, env_projections, file_projections = execution_projections(
+            image_mounts=image_mounts, secret_env=secret_env, secret_files=secret_files
         )
         response = _control_rpc(
             "create run",
             lambda: self.runs.SubmitRun(
-                run_pb2.CreateRunRequest(
-                    namespace=namespace,
+                run_request(
                     environment_id=environment_id,
                     workspace_id=workspace_id,
-                    config=common_pb2.ExecutionConfig(
-                        argv=list(argv or []),
-                        env=dict(env or {}),
-                        cwd=cwd,
-                        primary_user=(
-                            common_pb2.PrimaryUser(uid=primary_user.uid, gid=primary_user.gid)
-                            if primary_user is not None else None
-                        ),
-                        network=(
-                            common_pb2.NetworkSpec(
-                                egress_policy=network_policy._to_proto()
-                            )
-                            if network_policy is not None
-                            else None
-                        ),
-                        resources=_resource_spec(
-                            request_cpu=request_cpu,
-                            request_memory=request_memory,
-                            request_ephemeral_storage=request_ephemeral_storage,
-                            limit_cpu=limit_cpu,
-                            limit_memory=limit_memory,
-                            limit_ephemeral_storage=limit_ephemeral_storage,
-                        ),
-                        extension_capability_requirements=_extension_capability_requirements(
-                            extension_capabilities
-                        ),
-                        image_mounts=image_mount_protos,
-                        secret_env=secret_env_protos,
-                        secret_files=secret_file_protos,
-                        declared_outputs=_declared_output_protos(declared_outputs),
-                        rootfs_snapshot=(
-                            common_pb2.RootfsSnapshot() if rootfs_snapshot else None
-                        ),
-                    ),
-                    labels=dict(labels or {}),
+                    argv=argv,
+                    namespace=namespace,
+                    env=env,
+                    cwd=cwd,
+                    network_policy=network_policy,
+                    request_cpu=request_cpu,
+                    request_memory=request_memory,
+                    request_ephemeral_storage=request_ephemeral_storage,
+                    limit_cpu=limit_cpu,
+                    limit_memory=limit_memory,
+                    limit_ephemeral_storage=limit_ephemeral_storage,
+                    extension_capabilities=extension_capabilities,
+                    image_mounts=mounts,
+                    secret_env=env_projections,
+                    secret_files=file_projections,
+                    declared_outputs=declared_outputs,
+                    rootfs_snapshot=rootfs_snapshot,
+                    primary_user=primary_user,
+                    labels=labels,
                 ),
                 timeout=timeout,
             ),
