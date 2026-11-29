@@ -7,6 +7,7 @@ const { locale = 'en' } = Astro.props;
 const zh = locale === 'zh-cn';
 const base = zh ? '/zh-cn' : '';
 
+import { Code, TabItem, Tabs } from '@astrojs/starlight/components';
 import { getEntry } from 'astro:content';
 import SandboxScene from './SandboxScene.astro';
 import HeroBackdrop from './HeroBackdrop.astro';
@@ -20,53 +21,10 @@ const guides = await Promise.all(
   }),
 );
 
-const escapeHtml = (value: string) => value
-  .replaceAll('&', '&amp;')
-  .replaceAll('<', '&lt;')
-  .replaceAll('>', '&gt;');
-
-const keywords = new Set([
-  'as', 'await', 'const', 'defer', 'from', 'import', 'new', 'print', 'true', 'with',
-]);
-
-const highlightLine = (line: string, language: string) => {
-  const pattern = language === 'cli'
-    ? /(--[\w-]+|'(?:\\.|[^'])*'|\b\d+\b)/g
-    : /(\/\/.*$|#.*$|"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|\b(?:as|await|const|defer|from|import|new|print|true|with)\b|\b\d+\b)/g;
-  let cursor = 0;
-  let result = '';
-  for (const match of line.matchAll(pattern)) {
-    const index = match.index ?? 0;
-    const token = match[0];
-    result += escapeHtml(line.slice(cursor, index));
-    let type = 'number';
-    if (token.startsWith('//') || token.startsWith('#')) type = 'comment';
-    else if (token.startsWith('--')) type = 'option';
-    else if (token.startsWith('"') || token.startsWith("'")) type = 'string';
-    else if (keywords.has(token)) type = 'keyword';
-    result += `<span class="ax-token ax-token--${type}">${escapeHtml(token)}</span>`;
-    cursor = index + token.length;
-  }
-  return result + escapeHtml(line.slice(cursor));
-};
-
-const highlightCode = (code: string, language: string) => {
-  const lines = code.split('\n');
-  return {
-    gutter: lines
-      .map((_, index) => `<span class="ax-code-gutter__line">${index + 1}</span>`)
-      .join(''),
-    lines: lines
-      .map((line) => `<span class="ax-code-line">${highlightLine(line, language) || ' '}</span>`)
-      .join(''),
-  };
-};
-
 const codeExamples = [
   {
     id: 'python',
     label: 'Python',
-    language: 'python',
     code: `import os
 
 from axern_sdk import AxernClient, Sandbox
@@ -82,7 +40,6 @@ with Sandbox(client=client, image="docker.io/library/python:3.12-slim") as sandb
   {
     id: 'go',
     label: 'Go',
-    language: 'go',
     code: `ctx := context.Background()
 client, _ := axern.NewClient(ctx, "127.0.0.1:25000")
 defer client.Close()
@@ -100,7 +57,6 @@ fmt.Print(result.StdoutString())`,
   {
     id: 'typescript',
     label: 'TypeScript',
-    language: 'typescript',
     code: `import { AxernClient, Sandbox } from "@cofy-x/axern-sdk";
 
 const config = process.env.AXERN_CONFIG
@@ -118,11 +74,10 @@ await sandbox.close();`,
   {
     id: 'cli',
     label: 'CLI',
-    language: 'cli',
     code: `axern dev up
 axern run python:3.12-slim -- python -c 'print(42)'`,
   },
-].map((example) => ({ ...example, highlighted: highlightCode(example.code, example.language) }));
+] as const;
 ---
 
 <section class="ax-hero">
@@ -196,42 +151,14 @@ axern run python:3.12-slim -- python -c 'print(42)'`,
     <h2 id="ax-code-heading">{zh ? '用你已经在用的工具编程沙箱' : 'Program a sandbox with the tools you already use'}</h2>
     <p>{zh ? 'CLI 与三种官方 SDK 共享同一套平台能力；客户端不会用 SSH 或 shell fallback 绕过公开 API。' : 'The CLI and three official SDKs share the same platform capabilities. Clients do not bypass the public API with SSH or shell fallbacks.'}</p>
   </div>
-  <div class="ax-code not-content" data-code-tabs>
-    <div class="ax-code__toolbar">
-      <div class="ax-code__tabs" role="tablist" aria-label={zh ? '代码语言' : 'Code language'}>
-        {codeExamples.map((example, index) => (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={index === 0 ? 'true' : 'false'}
-            tabindex={index === 0 ? '0' : '-1'}
-            aria-controls={`ax-code-${example.id}`}
-            id={`ax-tab-${example.id}`}
-            data-code-tab={example.id}
-          >
-            {example.label}
-          </button>
-        ))}
-      </div>
-      <button class="ax-code__copy" type="button" data-copy-code aria-label={zh ? '复制当前代码' : 'Copy current code'}>
-        <span data-copy-label>{zh ? '复制' : 'Copy'}</span>
-      </button>
-    </div>
-    {codeExamples.map((example, index) => (
-      <div
-        class="ax-code__panel"
-        id={`ax-code-${example.id}`}
-        role="tabpanel"
-        aria-labelledby={`ax-tab-${example.id}`}
-        data-code-panel={example.id}
-        hidden={index !== 0}
-      >
-        <div class="ax-code__body">
-          <div class="ax-code__gutter" aria-hidden="true" set:html={example.highlighted.gutter}></div>
-          <pre><code set:html={example.highlighted.lines}></code></pre>
-        </div>
-      </div>
-    ))}
+  <div class="ax-code not-content" data-tab-label={zh ? '代码语言' : 'Code language'}>
+    <Tabs>
+      {codeExamples.map((example) => (
+        <TabItem label={example.label}>
+          <Code code={example.code} lang={example.id === 'cli' ? 'bash' : example.id} frame="none" locale={locale} />
+        </TabItem>
+      ))}
+    </Tabs>
   </div>
 </section>
 
@@ -278,37 +205,23 @@ axern run python:3.12-slim -- python -c 'print(42)'`,
 </aside>
 
 <script>
-  document.querySelectorAll<HTMLElement>('[data-code-tabs]').forEach((root) => {
-    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-code-tab]'));
-    const panels = Array.from(root.querySelectorAll<HTMLElement>('[data-code-panel]'));
-    const copy = root.querySelector<HTMLButtonElement>('[data-copy-code]');
-    const copyLabel = root.querySelector<HTMLElement>('[data-copy-label]');
-    const defaultCopyLabel = copyLabel?.textContent ?? 'Copy';
-
-    const select = (id: string) => {
-      tabs.forEach((tab) => {
-        const active = tab.dataset.codeTab === id;
-        tab.setAttribute('aria-selected', String(active));
-        tab.tabIndex = active ? 0 : -1;
-      });
-      panels.forEach((panel) => { panel.hidden = panel.dataset.codePanel !== id; });
-    };
-
-    tabs.forEach((tab) => tab.addEventListener('click', () => select(tab.dataset.codeTab ?? 'python')));
-    tabs.forEach((tab, index) => tab.addEventListener('keydown', (event) => {
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-      event.preventDefault();
-      const offset = event.key === 'ArrowRight' ? 1 : -1;
-      const next = tabs[(index + offset + tabs.length) % tabs.length];
-      select(next.dataset.codeTab ?? 'python');
-      next.focus();
-    }));
-    copy?.addEventListener('click', async () => {
-      const active = root.querySelector<HTMLElement>('[data-code-panel]:not([hidden]) code');
-      if (!active || !copyLabel) return;
-      await navigator.clipboard.writeText(active.textContent ?? '');
-      copyLabel.textContent = document.documentElement.lang.startsWith('zh') ? '已复制' : 'Copied';
-      window.setTimeout(() => { copyLabel.textContent = defaultCopyLabel; }, 1600);
+  const examples = document.querySelector<HTMLElement>('.ax-code[data-tab-label]');
+  const tablist = examples?.querySelector<HTMLElement>('[role="tablist"]');
+  if (tablist && examples?.dataset.tabLabel) {
+    tablist.setAttribute('aria-label', examples.dataset.tabLabel);
+    const tabs = Array.from(tablist.querySelectorAll<HTMLAnchorElement>('[role="tab"]'));
+    tabs.forEach((tab) => tab.setAttribute('aria-controls', tab.hash.slice(1)));
+    // Starlight handles selection and focus. The homepage also wraps at either end.
+    tablist.addEventListener('keydown', (event) => {
+      const first = tabs[0];
+      const last = tabs.at(-1);
+      if (event.key === 'ArrowLeft' && event.target === first) {
+        event.preventDefault();
+        last?.click();
+      } else if (event.key === 'ArrowRight' && event.target === last) {
+        event.preventDefault();
+        first?.click();
+      }
     });
-  });
+  }
 </script>

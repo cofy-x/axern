@@ -36,17 +36,36 @@ const CHECKS = {
     if (cards.length > 1 && Math.max(...tops) - Math.min(...tops) > 1) {
       fail('cards-aligned', 'card tops: ' + tops.join(','));
     }`,
-  'code-gutter': `
-    const panel = doc.querySelector('.ax-code__panel:not([hidden])');
-    if (panel) {
-      const gutter = panel.querySelectorAll('.ax-code-gutter__line');
-      const lines = panel.querySelectorAll('.ax-code-line');
-      if (gutter.length !== lines.length) {
-        fail('code-gutter', 'gutter=' + gutter.length + ' lines=' + lines.length);
-      } else if (gutter.length > 0) {
-        const drift = Math.abs(
-          gutter[0].getBoundingClientRect().top - lines[0].getBoundingClientRect().top);
-        if (drift > 1) fail('code-gutter', 'first-line drift=' + drift);
+  'code-examples': `
+    const tabs = [...doc.querySelectorAll('.ax-code [role="tab"]')];
+    let copied;
+    Object.defineProperty(frame.contentWindow.navigator, 'clipboard', {
+      configurable: true, value: { writeText(text) { copied = text; return Promise.resolve(); } },
+    });
+    if (tabs.length !== 4) fail('code-examples', 'expected the CLI and three SDK tabs');
+    if (!tabs[0]?.closest('[role="tablist"]')?.getAttribute('aria-label')) {
+      fail('code-examples', 'expected a named code language tablist');
+    }
+    for (const tab of tabs) {
+      tab.click();
+      const panel = doc.querySelector(tab.hash);
+      const lines = [...panel.querySelectorAll('.ec-line')];
+      const gutter = lines[0] && frame.contentWindow.getComputedStyle(lines[0], '::before');
+      if (panel.hidden || !gutter?.content.includes('counter(')) {
+        fail('code-examples', 'missing selected panel or line numbers for ' + tab.textContent.trim());
+      }
+      copied = undefined;
+      panel.querySelector('.copy button')?.click();
+      const displayed = lines.map(line => line.querySelector('.code').textContent.replace(/\\n$/, '')).join('\\n');
+      if (lines.length < 2 || copied !== displayed) {
+        fail('code-examples', 'copy differs from displayed lines for ' + tab.textContent.trim());
+      }
+    }
+    tabs[0]?.click();
+    for (const [tab, key, expected] of [[tabs[0], 'ArrowLeft', tabs.at(-1)], [tabs.at(-1), 'ArrowRight', tabs[0]]]) {
+      tab.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      if (doc.activeElement !== expected || expected.getAttribute('aria-selected') !== 'true') {
+        fail('code-examples', 'keyboard navigation did not wrap on ' + key);
       }
     }`,
   'sidebar-groups': `
@@ -58,11 +77,11 @@ const CHECKS = {
 };
 
 const CASES = [
-  { path: '/', width: 390, checks: ['no-overflow'] },
-  { path: '/', width: 1500, checks: ['no-overflow', 'cards-aligned', 'code-gutter'] },
-  { path: '/', width: 2560, checks: ['no-overflow', 'cards-aligned', 'code-gutter'] },
-  { path: '/zh-cn/', width: 390, checks: ['no-overflow'] },
-  { path: '/zh-cn/', width: 1500, checks: ['no-overflow', 'cards-aligned', 'code-gutter'] },
+  { path: '/', width: 390, theme: 'dark', checks: ['no-overflow', 'code-examples'] },
+  { path: '/', width: 1500, theme: 'light', checks: ['no-overflow', 'cards-aligned', 'code-examples'] },
+  { path: '/', width: 2560, theme: 'dark', checks: ['no-overflow', 'cards-aligned', 'code-examples'] },
+  { path: '/zh-cn/', width: 390, theme: 'light', checks: ['no-overflow', 'code-examples'] },
+  { path: '/zh-cn/', width: 1500, theme: 'dark', checks: ['no-overflow', 'cards-aligned', 'code-examples'] },
   { path: '/guides/run/', width: 390, checks: ['no-overflow'] },
   { path: '/guides/run/', width: 2560, checks: ['no-overflow', 'sidebar-groups'] },
   { path: '/zh-cn/guides/run/', width: 2560, checks: ['no-overflow'] },
@@ -81,7 +100,12 @@ const frame = document.getElementById('f');
 frame.addEventListener('load', () => {
   setTimeout(() => {
     const doc = frame.contentDocument;
-    ${checks}
+    if (${Boolean(caseDef.theme)}) doc.documentElement.dataset.theme = ${JSON.stringify(caseDef.theme ?? '')};
+    try {
+      ${checks}
+    } catch (error) {
+      fail('browser', error.message);
+    }
     document.getElementById('out').textContent = JSON.stringify({ failures });
   }, 1000);
 });
