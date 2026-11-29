@@ -196,15 +196,17 @@ grafana-assets-check: ## Verify Helm Grafana assets match local Grafana assets
 	bash $(ROOTDIR)/scripts/grafana-assets-check.sh
 
 test-go: sdk-go-test ## Run root Go tests
-	$(GO) test -tags=axern_contract ./apps/cli/... ./lib/go/grpcclient/... ./lib/go/networkpolicy/... ./lib/go/observability/...
+	$(GO) test -tags=axern_contract ./apps/cli/... github.com/cofy-x/axern/lib/go/... ./internal/proto/...
 	$(GO) -C control/controld test ./...
 	$(GO) -C gateway/gatewayd test ./...
 	$(MAKE) imagemgr-test
 	$(GO) -C runtime/egressd test ./...
 	$(GO) -C runtime/tunneld test ./...
 
+ROOT_GO_FORMAT_DIRS := apps/cli control/controld gateway/gatewayd internal/proto lib/go runtime/egressd runtime/imagemgr runtime/tunneld sdk/go
+
 fmt-go: ## Format root Go files
-	find apps/cli control/controld gateway/gatewayd lib/go runtime/egressd runtime/imagemgr runtime/tunneld sdk/go -name '*.go' -print | xargs gofmt -w
+	find $(ROOT_GO_FORMAT_DIRS) -name '*.go' -print | xargs gofmt -w
 
 imagemgr-build: ## Build the imagemgr daemon
 	mkdir -p bin
@@ -215,7 +217,7 @@ imagemgr-test: ## Check the standalone Linux dependency lock and run imagemgr te
 	$(GO) -C runtime/imagemgr test ./...
 
 lint-go: ## Ensure root Go files are formatted
-	test -z "$$(find apps/cli control/controld gateway/gatewayd lib/go runtime/egressd runtime/imagemgr runtime/tunneld sdk/go -name '*.go' -print | xargs gofmt -l)" || (echo "gofmt reported unformatted files" && exit 1)
+	test -z "$$(find $(ROOT_GO_FORMAT_DIRS) -name '*.go' -print | xargs gofmt -l)" || (echo "gofmt reported unformatted files" && exit 1)
 
 sdk-go-test: ## Test the standalone Go SDK module with its own dependency lock
 	GOWORK=off $(GO) -C sdk/go test -mod=readonly -tags=axern_contract ./...
