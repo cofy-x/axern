@@ -119,8 +119,12 @@ class AsyncAllocationClient(AsyncAllocationCapabilityMixin, AsyncAllocationCompu
         channel = self._gateway_channel()
         try:
             call = node_pb2_grpc.NodeSandboxStub(channel).Process(timeout=rpc_timeout)
-            await call.write(open_request)
-            first = await call.read()
+            try:
+                await call.write(open_request)
+                first = await call.read()
+            except asyncio.CancelledError:
+                call.cancel()
+                raise
             aio_eof = getattr(grpc.aio, "EOF", object())
             if first is aio_eof:
                 raise SandboxConnectionError("sandbox process stream ended before ready")

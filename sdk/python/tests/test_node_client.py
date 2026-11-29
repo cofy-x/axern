@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import queue
 import unittest
 from unittest.mock import patch
@@ -349,6 +350,32 @@ class AsyncSandboxTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(hasattr(open_request, "execution_lease_token"))
         self.assertEqual(list(calls[1].writes[0].open.spec.argv), ["/bin/echo", "hello"])
         self.assertTrue(calls[1].done)
+
+    async def test_cancel_during_process_start_releases_rpc(self) -> None:
+        from axern_sdk.node import AsyncAllocationClient
+        from axern_sdk.node import async_client as node_client_module
+
+        client = AsyncAllocationClient(client=_GatewayClient(), allocation_id="alloc-1")
+        for operation in ("write", "read"):
+            with self.subTest(operation=operation):
+                waiting = asyncio.Event()
+
+                async def pause(*args):
+                    waiting.set()
+                    await asyncio.Future()
+
+                with patch.object(node_client_module.node_pb2_grpc, "NodeSandboxStub") as stub:
+                    call = stub.return_value.Process.return_value
+                    call.write = _AsyncProcessCall().write
+                    setattr(call, operation, pause)
+                    task = asyncio.create_task(client.process(["sh"]))
+                    try:
+                        await asyncio.wait_for(waiting.wait(), timeout=5)
+                    finally:
+                        task.cancel()
+                        with self.assertRaises(asyncio.CancelledError):
+                            await task
+                    call.cancel.assert_called_once_with()
 
     async def test_async_archive_methods_use_gateway_streams(self) -> None:
         from axern_sdk.node import AsyncAllocationClient
