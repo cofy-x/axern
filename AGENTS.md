@@ -11,12 +11,13 @@
 
 ## Working Rules
 
-- Read the applicable subtree `AGENTS.md`; use the [Module Guide](.x/module-guide.md) to locate owners, [Coding Standards](.x/coding-standards.md) for implementation rules, and the [Stable Domain Model](docs/product/domain-model.md) for public identity or lifecycle changes.
+- Apply this contract repository-wide. Subtree `AGENTS.md` files add module-specific ownership and verification rules. Use the [Module Guide](.x/module-guide.md) to locate owners, [Coding Standards](.x/coding-standards.md) for implementation rules, and the [Stable Domain Model](docs/product/domain-model.md) for public identity or lifecycle changes.
 - Keep behavior in its owning package, depend on narrow capabilities, and do not add catch-all helpers, bridge aliases, or parallel lifecycle paths.
 - When a helper creates a resource and then waits for readiness, capture its acknowledged ID before waiting. If the helper owns cleanup, retain that ID until release succeeds or the API confirms absence. Cover interrupted cleanup through the public caller, including resources acquired during partial startup.
 - Change durable contracts atomically across callers, generated code, tests, and their single authoritative document.
 
 ## Validation And Documentation
 
-- Run `make verify-changed-plan` and `make verify-changed`; the [Verification Tiers](docs/verification/local-full-verification.md) define broader gates. Protobuf generation must finish before consumers run.
+- Run `make verify-changed-plan` and `make verify-changed`. Run the applicable Linux or integration gates separately as described in the [Verification Tiers](docs/verification/local-full-verification.md). Protobuf generation must finish before consumers run.
+- Keep local verification logs, generated audit snapshots, and task notes in the ignored repository-root `work/` directory or outside the checkout. Keep these files out of commits and GitHub PRs, including PR commit history. Report the tested commit, commands, and results in the PR description.
 - Keep commands in READMEs or runbooks, current behavior in architecture documents, durable rationale in decisions, and history only in release notes. Run `make agent-doc-check` for Markdown changes.

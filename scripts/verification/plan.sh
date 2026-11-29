@@ -51,6 +51,16 @@ if [[ -n "${paths_file}" ]]; then
 else
   git rev-parse --verify "${base_ref}^{commit}" >/dev/null
   git rev-parse --verify "${head_ref}^{commit}" >/dev/null
+  # Check the proposed source tree even when an earlier commit added the files.
+  if [[ "${head_ref}" == HEAD ]]; then
+    local_work=$(git ls-files --cached -- work/)
+  else
+    local_work=$(git ls-tree -r --name-only "${head_ref}" -- work/)
+  fi
+  if [[ -n "${local_work}" ]]; then
+    printf 'Remove repository-local work/ files from the Git index or candidate commit:\n%s\n' "${local_work}" >&2
+    exit 1
+  fi
   while IFS= read -r path; do [[ -n "${path}" ]] && paths+=("${path}"); done < <(
     {
       # Keep both names of a move as a deletion and an addition.
