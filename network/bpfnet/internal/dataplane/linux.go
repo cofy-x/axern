@@ -36,25 +36,25 @@ func (d *linuxDataplane) EnsureAttached(uplinks []string, ipRange string, native
 	}
 	if ipRange == "" {
 		_ = d.bumpKernelStat(KernelStatAttachError)
-		return Attachment{}, markReconcileError(fmt.Errorf("sandbox ip range is required for egress snat"))
+		return Attachment{}, fmt.Errorf("sandbox ip range is required for egress snat")
 	}
 
 	interfaceData, err := collectInterfaceData(uplinks)
 	if err != nil {
 		_ = d.bumpKernelStat(KernelStatAttachError)
-		return Attachment{}, markTCProbeError(err)
+		return Attachment{}, &TCProbeError{Cause: err}
 	}
 	if err := d.reconcileStateMaps(interfaceData, ipRange, nativeRoutingCIDRs); err != nil {
 		_ = d.bumpKernelStat(KernelStatAttachError)
-		return Attachment{}, markReconcileError(err)
+		return Attachment{}, err
 	}
 	if err := d.reconcileTCPrograms(uplinks); err != nil {
 		_ = d.bumpKernelStat(KernelStatAttachError)
-		return Attachment{}, markTCProbeError(err)
+		return Attachment{}, &TCProbeError{Cause: err}
 	}
 
 	if err := d.pinPrograms(); err != nil {
-		return Attachment{}, markReconcileError(err)
+		return Attachment{}, err
 	}
 	_ = d.bumpKernelStat(KernelStatAttachSuccess)
 	return Attachment{}, nil
@@ -62,11 +62,11 @@ func (d *linuxDataplane) EnsureAttached(uplinks []string, ipRange string, native
 
 func (d *linuxDataplane) ensureLoaded() error {
 	if err := rlimit.RemoveMemlock(); err != nil {
-		return markReconcileError(fmt.Errorf("remove memlock rlimit: %w", err))
+		return fmt.Errorf("remove memlock rlimit: %w", err)
 	}
 	if !d.loaded {
 		if err := d.loadObjects(); err != nil {
-			return markReconcileError(err)
+			return err
 		}
 	}
 	return nil
