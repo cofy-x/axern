@@ -8,7 +8,6 @@ import (
 	allocationkernel "github.com/cofy-x/axern/control/controld/internal/kernel/allocation"
 	consistencykernel "github.com/cofy-x/axern/control/controld/internal/kernel/consistency"
 	nodekernel "github.com/cofy-x/axern/control/controld/internal/kernel/node"
-	reconcilekernel "github.com/cofy-x/axern/control/controld/internal/kernel/reconcile"
 	pgallocation "github.com/cofy-x/axern/control/controld/internal/postgres/allocation"
 	pgconsistency "github.com/cofy-x/axern/control/controld/internal/postgres/consistency"
 	quotav1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/quota/v1"
@@ -34,12 +33,7 @@ func (a *App) HTTPHandler() http.Handler {
 		ListReconcileQueue: func(ctx context.Context) ([]allocationkernel.LifecycleRetryItem, error) {
 			return pgallocation.DebugReconcileItems(ctx, a.db.Pool(), a.now(), debugReconcileQueueLimit)
 		},
-		ReconcileHealth: func() reconcilekernel.HealthSnapshot {
-			if a.reconcileHealth == nil {
-				return reconcilekernel.EmptyHealthSnapshot()
-			}
-			return a.reconcileHealth.Snapshot()
-		},
+		ReconcileHealth: a.reconcileHealthSnapshot,
 		ConsistencySnapshot: func(ctx context.Context) (consistencykernel.Snapshot, error) {
 			return pgconsistency.Snapshot(ctx, a.db.Pool(), a.now())
 		},

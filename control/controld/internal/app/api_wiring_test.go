@@ -3,10 +3,9 @@ package app
 import (
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/cofy-x/axern/control/controld/internal/placement"
 	"github.com/cofy-x/axern/control/controld/internal/testutil/controldtest"
+	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
 )
 
 func TestNewRequiresPostgresDSN(t *testing.T) {
@@ -30,26 +29,19 @@ func (c *closeTrackingLifecycleClient) Close() error {
 	return nil
 }
 
-func TestAuthoritativeProfileBuildsCompleteAPIs(t *testing.T) {
+func TestNewBuildsCompleteAPIs(t *testing.T) {
 	app, _ := newPostgresTestService(t)
 	defer app.Close()
 
-	selector := placement.NewSelector(
-		app.registry,
-		app.placement,
-		func() time.Time { return app.now() },
-	)
-	profile := app.authoritativeProfile(selector)
-	if profile.public.environments == nil || profile.public.runs == nil {
-		t.Fatal("authoritative profile did not build a complete public API dependency set")
-	}
-	if profile.node.allocations == nil {
-		t.Fatal("authoritative profile did not build node allocation control")
+	registerReadyNode(t, app, "node-a", app.now())
+	createDefaultEnvironment(t, app)
+	if _, err := app.PublicV1Handler().ListRuns(t.Context(), &runv1.ListRunsRequest{}); err != nil {
+		t.Fatalf("ListRuns() error = %v", err)
 	}
 	if app.nodeReconciler == nil {
 		t.Fatal("New(authoritative) did not build a node availability reconciler")
 	}
-	if app.PublicV1Handler() == nil || app.NodeV1Handler() == nil {
+	if app.IdentityV1Handler() == nil || app.GatewayV1Handler() == nil || app.RelayV1Handler() == nil {
 		t.Fatal("New(authoritative) did not build gRPC handlers")
 	}
 	if app.AdminV1Handler() == nil {
