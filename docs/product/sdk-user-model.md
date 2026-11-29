@@ -58,6 +58,8 @@ hk = AxernClient.from_context("~/.config/axern/config.json", "hk")
 
 The Go, Python, and TypeScript SDKs consume the same versioned fixtures under `sdk/contracts/v1` for context and proxy behavior, resource quantities, sandbox sources, lifecycle operations, files, processes, archives, tunnels, and public error classification. Run `make sdk-contract-verify` before an SDK release.
 
+The [shared Run status cases](../../sdk/contracts/v1/run_states.json) classify workload completion for wait and Sandbox startup. A terminal Run with a pending rootfs snapshot can still publish a snapshot update.
+
 Tunnel event history is returned in descending event ID order. For each peer, the most recent connect or disconnect event in that history determines its observed state. Sandbox startup waits for a current client connection. The [shared Tunnel histories](../../sdk/contracts/v1/tunnel_peer_events.json) cover disconnection and reconnection within the same session.
 
 The [shared cleanup scenarios](../../sdk/contracts/v1/sandbox_cleanup.json) specify the cleanup RPCs after interrupted readiness, partial failure, retry and a borrowed Environment or Workspace. Closing a Sandbox retires its active Allocation handle and stops local Tunnel forwarding and renewal scheduling. The SDK keeps the IDs of its own Run, Environment and acknowledged Tunnel sessions until the corresponding cleanup RPC succeeds or confirms absence. This includes a Tunnel whose peer failed to connect after session creation. If cleanup fails, close the same Sandbox again to retry the outstanding operations. A new start on that handle is rejected while cleanup is pending. An explicitly supplied Environment and a retained Workspace remain caller-owned.

@@ -1,0 +1,9 @@
+[
+  {"name": "RUN_STATUS_UNSPECIFIED", "value": 0, "terminal": false},
+  {"name": "RUN_STATUS_PLACED", "value": 1, "terminal": false},
+  {"name": "RUN_STATUS_STARTING", "value": 2, "terminal": false},
+  {"name": "RUN_STATUS_RUNNING", "value": 3, "terminal": false},
+  {"name": "RUN_STATUS_SUCCEEDED", "value": 4, "terminal": true},
+  {"name": "RUN_STATUS_FAILED", "value": 5, "terminal": true},
+  {"name": "RUN_STATUS_CANCELLED", "value": 6, "terminal": true}
+]

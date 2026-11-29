@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/cofy-x/axern/sdk/go/runstate"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -41,11 +42,7 @@ func candidateTerminalRuns(ctx context.Context, tx pgx.Tx, req terminalRunRetent
 		  AND a.lifecycle_state = 'ALLOCATION_LIFECYCLE_STATE_RELEASED'
           AND NOT EXISTS(SELECT 1 FROM workspaces w WHERE w.attached_allocation_id=a.allocation_id)
 		  AND (a.output_expires_at IS NULL OR a.output_expires_at <= $3)
-		  AND r.status IN (
-			'RUN_STATUS_SUCCEEDED',
-			'RUN_STATUS_FAILED',
-			'RUN_STATUS_CANCELLED'
-		  )
+		  AND r.status = ANY($4::text[])
 		  AND NOT EXISTS (
 			SELECT 1
 			FROM allocation_reconcile_queue q
@@ -70,7 +67,7 @@ func candidateTerminalRuns(ctx context.Context, tx pgx.Tx, req terminalRunRetent
 		  )
 		ORDER BY r.updated_at ASC, r.run_id ASC
 		LIMIT $2
-	`, req.cutoff.UTC(), req.batchSize, req.now.UTC())
+	`, req.cutoff.UTC(), req.batchSize, req.now.UTC(), runstate.TerminalNames())
 	if err != nil {
 		return nil, fmt.Errorf("query terminal run retention candidates: %w", err)
 	}

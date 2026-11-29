@@ -5,16 +5,10 @@
  */
 
 import { SandboxTimeoutError, SandboxValidationError } from "../errors/index.js";
+import { isTerminalRunStatus, runStatus } from "../run-state.js";
 import type { SandboxMetadata, SandboxOptions, SandboxState } from "./index.js";
 
 export const defaultSandboxArgv = ["/bin/sh", "-lc", "sleep infinity"];
-
-const runStatus = {
-  running: 3,
-  succeeded: 4,
-  failed: 5,
-  cancelled: 6,
-} as const;
 
 export function validateSandboxOptions(options: SandboxOptions): void {
   const sourceCount = [options.image, options.environmentId].filter(
@@ -62,7 +56,7 @@ export async function waitRunningRun(
       if (status === runStatus.running && String(run.allocation_id ?? "") !== "") {
         return run;
       }
-      if (status === runStatus.succeeded || status === runStatus.failed || status === runStatus.cancelled) {
+      if (isTerminalRunStatus(status)) {
         throw new Error(`run ${runId} became ${String(run.status ?? "")} before its sandbox allocation was running: ${String(run.message ?? "")}`);
       }
     }

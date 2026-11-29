@@ -16,6 +16,7 @@ from axern.control.run.v1 import run_pb2, run_pb2_grpc
 from axern.control.workspace.v1 import workspace_pb2, workspace_pb2_grpc
 from axern.node.sandbox.v1 import node_pb2, node_pb2_grpc
 from axern.control.tunnel.v1 import tunnel_pb2, tunnel_pb2_grpc
+from axern_sdk._internal.run_state import run_is_terminal
 from axern_sdk._internal.channel import async_control_channel
 from axern_sdk._internal.errors import sandbox_rpc_error
 from axern_sdk._internal.resources import ResourceQuantity
@@ -25,7 +26,6 @@ from axern_sdk.errors import SandboxLifecycleError, SandboxTimeoutError
 from axern_sdk.network_policy import NetworkPolicy
 from axern_sdk.client import (
     DEFAULT_ENDPOINT,
-    _run_is_terminal,
     _is_transient_stream_code,
     _STREAM_RETRY_MAX_SECONDS,
     _STREAM_RETRY_MIN_SECONDS,
@@ -608,13 +608,13 @@ class AsyncAxernClient:
         loop = asyncio.get_running_loop()
         deadline = None if timeout is None else loop.time() + timeout
         run = await self.get_run(run_id, timeout=timeout)
-        if _run_is_terminal(run):
+        if run_is_terminal(run):
             return run
         remaining = None if deadline is None else max(0.0, deadline - loop.time())
         async for updated in self.watch_run(
             run_id, after_version=run.version, timeout=remaining
         ):
-            if _run_is_terminal(updated):
+            if run_is_terminal(updated):
                 return updated
         raise SandboxLifecycleError(f"run {run_id} watch ended before a terminal state")
 

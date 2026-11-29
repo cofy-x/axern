@@ -13,6 +13,7 @@ import (
 	environmentv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/environment/v1"
 	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
 	tunnelcontrolv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
+	"github.com/cofy-x/axern/sdk/go/runstate"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
@@ -227,7 +228,7 @@ func (c *Client) WaitRun(ctx context.Context, runID string) (*runv1.Run, error) 
 	if err != nil {
 		return nil, err
 	}
-	if runTerminal(run) {
+	if runstate.IsTerminal(run.GetStatus()) {
 		return run, nil
 	}
 	watch, err := c.WatchRun(ctx, runID, run.GetVersion())
@@ -242,18 +243,9 @@ func (c *Client) WaitRun(ctx context.Context, runID string) (*runv1.Run, error) 
 			}
 			return nil, err
 		}
-		if runTerminal(run) {
+		if runstate.IsTerminal(run.GetStatus()) {
 			return run, nil
 		}
-	}
-}
-
-func runTerminal(run *runv1.Run) bool {
-	switch run.GetStatus() {
-	case runv1.RunStatus_RUN_STATUS_SUCCEEDED, runv1.RunStatus_RUN_STATUS_FAILED, runv1.RunStatus_RUN_STATUS_CANCELLED:
-		return true
-	default:
-		return false
 	}
 }
 

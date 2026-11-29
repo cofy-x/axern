@@ -9,13 +9,13 @@ import (
 	"time"
 
 	allocationkernel "github.com/cofy-x/axern/control/controld/internal/kernel/allocation"
-	runkernel "github.com/cofy-x/axern/control/controld/internal/kernel/run"
 	pgallocation "github.com/cofy-x/axern/control/controld/internal/postgres/allocation"
 	pgtunnel "github.com/cofy-x/axern/control/controld/internal/postgres/tunnel"
 	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
 	tunnelv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
+	"github.com/cofy-x/axern/sdk/go/runstate"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -67,11 +67,11 @@ func (s *Store) BatchReportAllocationLifecycle(ctx context.Context, nodeID strin
 			UPDATE runs
 			SET status = $2, exit_code = $3, diagnostic_code = $4, message = $5,
 				version = version + 1, updated_at = $6
-			WHERE run_id = $1 AND status NOT IN ($7, $8, $9)
-			`, alloc.runID, runStatus.String(), obs.ExitCode, diagnosticCode.String(), message, now.UTC(), runv1.RunStatus_RUN_STATUS_SUCCEEDED.String(), runv1.RunStatus_RUN_STATUS_FAILED.String(), runv1.RunStatus_RUN_STATUS_CANCELLED.String()); err != nil {
+			WHERE run_id = $1 AND status <> ALL($7::text[])
+			`, alloc.runID, runStatus.String(), obs.ExitCode, diagnosticCode.String(), message, now.UTC(), runstate.TerminalNames()); err != nil {
 				return fmt.Errorf("update run status: %w", err)
 			}
-			if runkernel.IsTerminal(runStatus) {
+			if runstate.IsTerminal(runStatus) {
 				if err := deleteRunSecretReferences(ctx, tx, alloc.runID); err != nil {
 					return err
 				}

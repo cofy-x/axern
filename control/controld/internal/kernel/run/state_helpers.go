@@ -5,6 +5,7 @@ import (
 
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
+	"github.com/cofy-x/axern/sdk/go/runstate"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -42,20 +43,11 @@ func CloneConfig(in *commonv1.ExecutionConfig) *commonv1.ExecutionConfig {
 	return proto.Clone(in).(*commonv1.ExecutionConfig)
 }
 
-func IsTerminal(status runv1.RunStatus) bool {
-	switch status {
-	case runv1.RunStatus_RUN_STATUS_SUCCEEDED, runv1.RunStatus_RUN_STATUS_FAILED, runv1.RunStatus_RUN_STATUS_CANCELLED:
-		return true
-	default:
-		return false
-	}
-}
-
 // IsWatchComplete reports whether a Run has no remaining public state change
 // for WatchRun to publish. Workload termination alone is insufficient when a
 // requested rootfs snapshot is still being finalized asynchronously.
 func IsWatchComplete(run *runv1.Run) bool {
-	if run == nil || !IsTerminal(run.GetStatus()) {
+	if run == nil || !runstate.IsTerminal(run.GetStatus()) {
 		return false
 	}
 	snapshot := run.GetRootfsSnapshot()

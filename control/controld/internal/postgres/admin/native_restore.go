@@ -11,6 +11,7 @@ import (
 
 	adminkernel "github.com/cofy-x/axern/control/controld/internal/kernel/admin"
 	"github.com/cofy-x/axern/internal/proto/nativebackup"
+	"github.com/cofy-x/axern/sdk/go/runstate"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -142,10 +143,10 @@ func requireNativeWorkDrained(ctx context.Context, tx pgx.Tx, node string) error
 	if err := tx.QueryRow(ctx, `SELECT
 		NOT EXISTS(SELECT 1 FROM nodes WHERE lifecycle_status='active' AND node_id=$1) OR
 		EXISTS(SELECT 1 FROM nodes WHERE lifecycle_status='active' AND node_id<>$1) OR
-		EXISTS(SELECT 1 FROM runs WHERE status NOT IN ('RUN_STATUS_SUCCEEDED','RUN_STATUS_FAILED','RUN_STATUS_CANCELLED')) OR
+		EXISTS(SELECT 1 FROM runs WHERE status <> ALL($2::text[])) OR
 		EXISTS(SELECT 1 FROM allocations WHERE lifecycle_state<>'ALLOCATION_LIFECYCLE_STATE_RELEASED') OR
 		EXISTS(SELECT 1 FROM workspaces WHERE status<>'WORKSPACE_STATUS_DELETED' AND
-			(node_id<>$1 OR status<>'WORKSPACE_STATUS_READY' OR attached_allocation_id IS NOT NULL))`, node).Scan(&outstanding); err != nil {
+			(node_id<>$1 OR status<>'WORKSPACE_STATUS_READY' OR attached_allocation_id IS NOT NULL))`, node, runstate.TerminalNames()).Scan(&outstanding); err != nil {
 		return err
 	}
 	if outstanding {

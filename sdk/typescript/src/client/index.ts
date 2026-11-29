@@ -13,6 +13,7 @@ import { loadAxernContext, loadAxernEnv, normalizeProxyMode } from "../config/in
 import { SandboxStateError, SandboxTimeoutError, mapRpcError } from "../errors/index.js";
 import { serviceConstructor, unary } from "../generated/proto.js";
 import { AllocationClient } from "../node/client.js";
+import { isTerminalRunStatus } from "../run-state.js";
 import { buildResourceSpec } from "../resources.js";
 import type { ResourceQuantity } from "../resources.js";
 import type { NetworkPolicy } from "../network-policy.js";
@@ -459,12 +460,12 @@ export class AxernClient {
 
   async waitRun(runId: string, timeoutMs?: number): Promise<Record<string, unknown>> {
     const initial = await this.getRun(runId);
-    if (terminalRun(initial)) return initial;
+    if (isTerminalRunStatus(Number(initial.status ?? 0))) return initial;
     const controller = new AbortController();
     const timer = timeoutMs === undefined ? undefined : setTimeout(() => controller.abort(), timeoutMs);
     try {
       for await (const run of this.watchRun(runId, { afterVersion: Number(initial.version ?? 0), signal: controller.signal })) {
-        if (terminalRun(run)) return run;
+        if (isTerminalRunStatus(Number(run.status ?? 0))) return run;
       }
     } finally {
       if (timer !== undefined) clearTimeout(timer);
@@ -672,11 +673,6 @@ function serverStream(client: grpc.Client, method: string, request: Record<strin
 function transientReadError(error: unknown): boolean {
   const code = (error as { code?: number }).code;
   return code === grpc.status.UNAVAILABLE || code === grpc.status.DEADLINE_EXCEEDED;
-}
-
-function terminalRun(run: Record<string, unknown>): boolean {
-  const status = Number(run.status ?? 0);
-  return status === 4 || status === 5 || status === 6;
 }
 
 function sealedOutput(value: Record<string, unknown>): SealedOutput {

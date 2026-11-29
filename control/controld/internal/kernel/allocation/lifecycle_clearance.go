@@ -6,6 +6,7 @@ import (
 
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
+	"github.com/cofy-x/axern/sdk/go/runstate"
 )
 
 type LifecycleRetryClearanceInput struct {
@@ -50,21 +51,10 @@ func evaluateRunLifecycleRetryClearance(in LifecycleRetryClearanceInput) Lifecyc
 	if status == "" {
 		return LifecycleRetryClearance{Clearable: true}
 	}
-	if isTerminalRunStatus(status) {
+	if runstate.IsTerminal(runv1.RunStatus(runv1.RunStatus_value[status])) {
 		return LifecycleRetryClearance{Clearable: true}
 	}
 	return blockedLifecycleRetryClearance("run status is %s", statusOrUnknown(status))
-}
-
-func isTerminalRunStatus(value string) bool {
-	switch value {
-	case runv1.RunStatus_RUN_STATUS_SUCCEEDED.String(),
-		runv1.RunStatus_RUN_STATUS_FAILED.String(),
-		runv1.RunStatus_RUN_STATUS_CANCELLED.String():
-		return true
-	default:
-		return false
-	}
 }
 
 func blockedLifecycleRetryClearance(format string, args ...any) LifecycleRetryClearance {

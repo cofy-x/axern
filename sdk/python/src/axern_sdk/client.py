@@ -17,6 +17,7 @@ from axern.control.run.v1 import run_pb2, run_pb2_grpc
 from axern.control.workspace.v1 import workspace_pb2, workspace_pb2_grpc
 from axern.node.sandbox.v1 import node_pb2, node_pb2_grpc
 from axern.control.tunnel.v1 import tunnel_pb2, tunnel_pb2_grpc
+from axern_sdk._internal.run_state import run_is_terminal
 from axern_sdk._internal.channel import control_channel
 from axern_sdk._internal.errors import sandbox_rpc_error
 from axern_sdk._internal.resources import ResourceQuantity
@@ -66,14 +67,6 @@ def _write_all(destination: BinaryIO, data: bytes) -> None:
 
 def _is_transient_stream_code(code: grpc.StatusCode) -> bool:
     return code in {grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED}
-
-
-def _run_is_terminal(run: run_pb2.Run) -> bool:
-    return run.status in {
-        run_pb2.RUN_STATUS_SUCCEEDED,
-        run_pb2.RUN_STATUS_FAILED,
-        run_pb2.RUN_STATUS_CANCELLED,
-    }
 
 
 def _sealed_output(value: node_pb2.SealedOutput) -> SealedOutput:
@@ -538,13 +531,13 @@ class AxernClient:
     def wait_run(self, run_id: str, *, timeout: float | None = None) -> run_pb2.Run:
         deadline = None if timeout is None else time.monotonic() + timeout
         run = self.get_run(run_id, timeout=timeout)
-        if _run_is_terminal(run):
+        if run_is_terminal(run):
             return run
         remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
         for updated in self.watch_run(
             run_id, after_version=run.version, timeout=remaining
         ):
-            if _run_is_terminal(updated):
+            if run_is_terminal(updated):
                 return updated
         raise SandboxLifecycleError(f"run {run_id} watch ended before a terminal state")
 

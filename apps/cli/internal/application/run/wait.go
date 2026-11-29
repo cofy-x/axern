@@ -119,9 +119,6 @@ func runWaitResult(runID string, target WaitTarget, run *runv1.Run) (bool, error
 	if target == WaitTargetRunning && run.GetStatus() == runv1.RunStatus_RUN_STATUS_RUNNING {
 		return true, nil
 	}
-	if target == WaitTargetTerminal && runTerminal(run) {
-		return true, nil
-	}
 	return false, nil
 }
 
@@ -153,18 +150,6 @@ func runFailed(run *runv1.Run) bool {
 	}
 	switch run.GetStatus() {
 	case runv1.RunStatus_RUN_STATUS_FAILED, runv1.RunStatus_RUN_STATUS_CANCELLED:
-		return true
-	default:
-		return false
-	}
-}
-
-func runTerminal(run *runv1.Run) bool {
-	if run == nil {
-		return false
-	}
-	switch run.GetStatus() {
-	case runv1.RunStatus_RUN_STATUS_SUCCEEDED, runv1.RunStatus_RUN_STATUS_FAILED, runv1.RunStatus_RUN_STATUS_CANCELLED:
 		return true
 	default:
 		return false

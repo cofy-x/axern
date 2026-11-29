@@ -8,6 +8,7 @@ import (
 	"time"
 
 	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
+	"github.com/cofy-x/axern/sdk/go/runstate"
 )
 
 var defaultSandboxArgv = []string{"/bin/sh", "-lc", "sleep infinity"}
@@ -354,10 +355,7 @@ func (s *Sandbox) waitRunning(ctx context.Context, runID string, timeout time.Du
 		if run.GetStatus() == runv1.RunStatus_RUN_STATUS_RUNNING && run.GetAllocationID() != "" {
 			return run, nil
 		}
-		switch run.GetStatus() {
-		case runv1.RunStatus_RUN_STATUS_SUCCEEDED,
-			runv1.RunStatus_RUN_STATUS_FAILED,
-			runv1.RunStatus_RUN_STATUS_CANCELLED:
+		if runstate.IsTerminal(run.GetStatus()) {
 			return nil, fmt.Errorf("run %s became %s before its sandbox allocation was running: %s", runID, run.GetStatus(), run.GetMessage())
 		}
 	}

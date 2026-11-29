@@ -22,6 +22,7 @@ import {
   isUnavailable,
   SandboxValidationError,
 } from "../src/errors/index.js";
+import { isTerminalRunStatus } from "../src/run-state.js";
 import { buildResourceSpec } from "../src/resources.js";
 import { validateSandboxOptions } from "../src/sandbox/lifecycle.js";
 import { Sandbox } from "../src/sandbox/index.js";
@@ -35,6 +36,13 @@ interface ContextCase { name: string; context: Record<string, unknown> }
 
 type TunnelContract = "tunnel" extends keyof SandboxOptions ? true : never;
 const tunnelContract: TunnelContract = true;
+
+test("shared Run state contract", () => {
+  for (const state of load<{ name: string; value: number; terminal: boolean }[]>("run_states.json")) {
+    assert.equal(isTerminalRunStatus(state.value), state.terminal, state.name);
+  }
+  assert.equal(isTerminalRunStatus(99), false);
+});
 
 test("shared resource contract", () => {
   const contract = load<{

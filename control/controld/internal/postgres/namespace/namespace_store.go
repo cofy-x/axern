@@ -7,7 +7,7 @@ import (
 	"time"
 
 	namespacev1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/namespace/v1"
-	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
+	"github.com/cofy-x/axern/sdk/go/runstate"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -182,12 +182,10 @@ func ensureNamespaceDeletable(ctx context.Context, q queryer, namespace string) 
 			query: `SELECT EXISTS (
 				SELECT 1 FROM runs
 				WHERE namespace = $1
-				  AND status NOT IN ($2, $3, $4)
+				  AND status <> ALL($2::text[])
 			)`,
 			args: []any{
-				runv1.RunStatus_RUN_STATUS_SUCCEEDED.String(),
-				runv1.RunStatus_RUN_STATUS_FAILED.String(),
-				runv1.RunStatus_RUN_STATUS_CANCELLED.String(),
+				runstate.TerminalNames(),
 			},
 		},
 		{
