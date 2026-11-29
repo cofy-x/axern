@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import os
+import subprocess
 import tarfile
 import threading
 import time
@@ -39,7 +41,7 @@ def main() -> None:
     environment = None
     try:
         environment = client.create_environment(
-            image_ref="python:3.12-slim",
+            image_ref=required("AXERN_SDK_ACCEPTANCE_IMAGE"),
             labels={"axern.release.acceptance": "python"},
         )
         declared_outputs = [
@@ -127,8 +129,9 @@ def main() -> None:
             timeout=60,
         )
         output = destination.getvalue()
-        if output.decode().strip() != marker:
-            raise RuntimeError("sealed declared output did not preserve the file")
+        verify_shared_output(
+            marker.encode(), output, run_id, outputs["/tmp/axern-output.txt"].output_id
+        )
         output_archive = BytesIO()
         client.download_sealed_output(
             run_id,
@@ -190,6 +193,27 @@ def main() -> None:
         if environment is not None:
             client.delete_environment(environment.id)
         client.close()
+
+
+def verify_shared_output(expected: bytes, python_output: bytes, run_id: str, output_id: str) -> None:
+    expected_digest = hashlib.sha256(expected).digest()
+    readers = (
+        ("python", None),
+        ("typescript", ["node", required("AXERN_SDK_ACCEPTANCE_TS_READER")]),
+        ("go", [required("AXERN_SDK_ACCEPTANCE_GO_READER")]),
+    )
+    for language, command in readers:
+        data = python_output
+        if command is not None:
+            data = subprocess.check_output(
+                [*command, "read-output", run_id, output_id], timeout=60
+            )
+        if len(data) != len(expected) or hashlib.sha256(data).digest() != expected_digest:
+            raise RuntimeError(f"{language} SDK returned incorrect sealed output")
+        print(
+            f"shared_sealed_output={language} run_id={run_id} output_id={output_id} "
+            f"bytes={len(data)} sha256={expected_digest.hex()}"
+        )
 
 
 def wait_verified(path: Path) -> None:

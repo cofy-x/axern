@@ -18,6 +18,8 @@ type fakeTunnelControl struct {
 	createdSessionID string
 	revokedSessionID string
 	revokeReason     string
+	revokeErr        error
+	revokeContextErr error
 	getStatus        tunnelv1.TunnelSessionStatus
 	getReason        string
 	getCount         int
@@ -55,9 +57,13 @@ func (*fakeTunnelControl) ListEvents(context.Context, string, int32, time.Time) 
 	return nil, nil
 }
 
-func (f *fakeTunnelControl) Revoke(_ context.Context, sessionID, reason string, _ time.Time) (*tunnelv1.TunnelSession, error) {
+func (f *fakeTunnelControl) Revoke(ctx context.Context, sessionID, reason string, _ time.Time) (*tunnelv1.TunnelSession, error) {
 	f.revokedSessionID = sessionID
 	f.revokeReason = reason
+	f.revokeContextErr = ctx.Err()
+	if f.revokeErr != nil {
+		return nil, f.revokeErr
+	}
 	return &tunnelv1.TunnelSession{
 		SessionID: sessionID,
 		Status:    tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_REVOKED,
@@ -120,6 +126,22 @@ func TestCreateTunnelSessionWaitReadyRevokesOnTimeout(t *testing.T) {
 	}
 	if tunnels.revokeReason == "" {
 		t.Fatal("revoke reason = empty, want ready-wait failure reason")
+	}
+}
+
+func TestCreateTunnelSessionFailedCleanupPreservesCallerError(t *testing.T) {
+	tunnels := &fakeTunnelControl{revokeErr: grpcstatus.Error(codes.Unavailable, "store unavailable")}
+	server := New(Dependencies{Now: time.Now, Tunnels: tunnels})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	response, err := server.CreateTunnelSession(ctx, &tunnelv1.CreateTunnelSessionRequest{
+		AllocationID: "alloc-1", WaitReady: true,
+	})
+	if response != nil || grpcstatus.Code(err) != codes.Canceled {
+		t.Fatalf("CreateTunnelSession() = %v, %v; want nil, Canceled", response, err)
+	}
+	if tunnels.revokedSessionID != tunnels.createdSessionID || tunnels.revokeContextErr != nil {
+		t.Fatalf("cleanup session = %q, context error = %v", tunnels.revokedSessionID, tunnels.revokeContextErr)
 	}
 }
 
