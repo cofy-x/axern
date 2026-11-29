@@ -24,71 +24,29 @@ type lockedLifecycleRetry struct {
 }
 
 func lockLifecycleRetry(ctx context.Context, tx pgx.Tx, allocationID string, now time.Time) (*lockedLifecycleRetry, error) {
-	var out lockedLifecycleRetry
-	clearanceInput := allocationkernel.LifecycleRetryClearanceInput{}
+	// Lock the Allocation and its queue row before reading the clearance view.
+	// A release committing while we wait can publish a snapshot and retain
+	// the same queue row. Read the committed Run result after taking the locks.
+	var state string
 	err := tx.QueryRow(ctx, `
-		SELECT q.allocation_id, a.run_id, r.environment_id, a.lifecycle_state, a.node_id, n.node_target,
-			q.reconcile_attempts, q.last_error, q.next_run_at, q.created_at, q.updated_at, a.lifecycle_state,
-			EXISTS (
-				SELECT 1 FROM allocation_access_grants ag
-				WHERE ag.allocation_id = q.allocation_id AND ag.revoked = FALSE AND ag.expires_at > $2
-			),
-			EXISTS (
-				SELECT 1 FROM tunnel_sessions ts
-				WHERE ts.allocation_id = q.allocation_id
-				  AND ts.status IN ($3, $4, $5)
-			),
-			COALESCE((
-				SELECT r.status FROM runs r
-				WHERE r.run_id = a.run_id
-				LIMIT 1
-			), ''), r.workspace_binding <> '{}'::jsonb
-		FROM allocation_reconcile_queue q
-		JOIN allocations a ON a.allocation_id = q.allocation_id
-		JOIN runs r ON r.run_id = a.run_id
-		JOIN nodes n ON n.node_id = a.node_id
-		WHERE q.allocation_id = $1
-		FOR UPDATE OF q, a
-	`, strings.TrimSpace(allocationID), now.UTC(),
-		tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_PENDING.String(),
-		tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_RUNNING.String(),
-		tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_DEGRADED.String()).Scan(
-		&out.Item.AllocationID,
-		&out.Item.RunID,
-		&out.Item.EnvironmentID,
-		&out.AllocationState,
-		&out.Item.NodeID,
-		&out.Item.NodeTarget,
-		&out.Item.ReconcileAttempts,
-		&out.Item.LastReconcileError,
-		&out.Item.NextRunAt,
-		&out.Item.CreatedAt,
-		&out.Item.UpdatedAt,
-		&clearanceInput.AllocationState,
-		&clearanceInput.HasActiveAccessGrant,
-		&clearanceInput.HasActiveTunnelSession,
-		&clearanceInput.RunStatus,
-		&clearanceInput.HasPendingWorkspaceAcknowledgement,
-	)
+		SELECT a.lifecycle_state
+		FROM allocations a
+		JOIN allocation_reconcile_queue q ON q.allocation_id = a.allocation_id
+		WHERE a.allocation_id = $1
+		FOR UPDATE OF a, q
+	`, strings.TrimSpace(allocationID)).Scan(&state)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, grpcstatus.Errorf(codes.NotFound, "allocation lifecycle retry %q not found", allocationID)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("lock allocation lifecycle retry: %w", err)
 	}
-	if strings.TrimSpace(out.Item.AllocationID) == "" {
-		return nil, grpcstatus.Errorf(codes.NotFound, "allocation lifecycle retry %q not found", allocationID)
+	item, err := loadLifecycleRetry(ctx, tx, allocationID, now)
+	if err != nil {
+		return nil, err
 	}
-	now = now.UTC()
-	out.Item.LifecycleState = allocationkernel.ParseLifecycleState(out.AllocationState).String()
-	out.Item.AgeSeconds = int64(now.Sub(out.Item.CreatedAt).Seconds())
-	out.Item.Due = !out.Item.NextRunAt.After(now)
-	clearanceInput.AllocationID = out.Item.AllocationID
-	clearanceInput.AllocationState = out.AllocationState
-	clearance := allocationkernel.EvaluateLifecycleRetryClearance(clearanceInput)
-	out.Item.Clearable = clearance.Clearable
-	out.Item.ClearBlockedReason = clearance.BlockedReason
-	return &out, nil
+	item.AgeSeconds = int64(now.Sub(item.CreatedAt).Seconds())
+	return &lockedLifecycleRetry{Item: *item, AllocationState: state}, nil
 }
 
 type adminAuditEvent struct {

@@ -2,10 +2,19 @@ package pgrun
 
 import (
 	"context"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	adminapi "github.com/cofy-x/axern/control/controld/internal/api/adminv1"
+	apprun "github.com/cofy-x/axern/control/controld/internal/application/run"
 	allocationkernel "github.com/cofy-x/axern/control/controld/internal/kernel/allocation"
+	"github.com/cofy-x/axern/control/controld/internal/nodebridge"
+	pgadmin "github.com/cofy-x/axern/control/controld/internal/postgres/admin"
+	"github.com/cofy-x/axern/control/controld/internal/testutil/controldtest"
+	adminv1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/admin/v1"
+	nodelifecyclev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/node/lifecycle/v1"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 	environmentv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/environment/v1"
 	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
@@ -99,6 +108,115 @@ func TestCompleteAllocationReleasePublishesSnapshotAndSchedulesAcknowledgement(t
 	}
 	if _, err := store.GetEnvironment(ctx, run.GetRootfsSnapshot().GetEnvironmentID()); err != nil {
 		t.Fatalf("GetEnvironment(derived) error = %v", err)
+	}
+
+	clock := func() time.Time { return now.Add(time.Second) }
+	admin := adminapi.New(adminapi.Dependencies{
+		AllocationLifecycleRetries: pgadmin.NewStore(db),
+		Now:                        clock,
+	})
+	const allocationID = "alloc-snapshot-release"
+	const reason = "rootfs snapshot release acknowledgement is pending"
+	retries, err := admin.ListAllocationLifecycleRetries(ctx, &adminv1.ListAllocationLifecycleRetriesRequest{})
+	if err != nil || len(retries.GetRetries()) != 1 {
+		t.Fatalf("pending snapshot acknowledgements = %v, error = %v", retries, err)
+	}
+	if retry := retries.GetRetries()[0]; retry.GetClearable() || retry.GetClearBlockedReason() != reason {
+		t.Errorf("listed snapshot acknowledgement = %v, want blocked for %q", retry, reason)
+	}
+	forced, err := admin.ForceAllocationLifecycleRetry(ctx, &adminv1.ForceAllocationLifecycleRetryRequest{AllocationID: allocationID, OperatorReason: "deliver receipt now"})
+	if err != nil || forced.GetRetry().GetClearable() || forced.GetRetry().GetClearBlockedReason() != reason {
+		t.Errorf("forced snapshot acknowledgement = %v, error = %v, want blocked for %q", forced, err, reason)
+	}
+	_, err = admin.ClearAllocationLifecycleRetry(ctx, &adminv1.ClearAllocationLifecycleRetryRequest{AllocationID: allocationID, OperatorReason: "clear terminal allocation"})
+	if grpcstatus.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("clear unacknowledged snapshot = %v, want FailedPrecondition", err)
+	}
+	node := &snapshotAcknowledgementClient{}
+	worker := apprun.NewReconciler(store, nodebridge.New(node, nodebridge.Config{}), "ack-worker", clock)
+	if err := worker.ReconcilePending(ctx, clock()); err != nil {
+		t.Fatal(err)
+	}
+	if node.ack.GetAllocationID() != allocationID || node.ack.GetNodeID() != "node-snapshot-release" || node.ack.GetWorkspaceCleanup() != nil {
+		t.Fatalf("snapshot release acknowledgement = %v", node.ack)
+	}
+	retries, err = admin.ListAllocationLifecycleRetries(ctx, &adminv1.ListAllocationLifecycleRetriesRequest{})
+	if err != nil || len(retries.GetRetries()) != 0 {
+		t.Fatalf("acknowledged snapshot retries = %v, error = %v", retries, err)
+	}
+}
+
+type snapshotAcknowledgementClient struct {
+	controldtest.FakeNodeLifecycleClient
+	ack *nodelifecyclev1.AcknowledgeAllocationReleaseRequest
+}
+
+func (c *snapshotAcknowledgementClient) AcknowledgeAllocationRelease(_ context.Context, _ string, req *nodelifecyclev1.AcknowledgeAllocationReleaseRequest) (*nodelifecyclev1.AcknowledgeAllocationReleaseResponse, error) {
+	c.ack = req
+	return &nodelifecyclev1.AcknowledgeAllocationReleaseResponse{}, nil
+}
+
+func TestClearLifecycleRetryWaitsForSnapshotPublication(t *testing.T) {
+	db := newEnvironmentTestDB(t)
+	now := time.Now().UTC()
+	insertFinalSnapshotReleaseFixture(t, db.Pool(), now, runv1.RootfsSnapshotStatus_ROOTFS_SNAPSHOT_STATUS_PENDING)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	publication, err := db.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workers sync.WaitGroup
+	defer func() {
+		cancel()
+		_ = publication.Rollback(context.Background())
+		workers.Wait()
+	}()
+	// Hold the three row updates made by a successful snapshot release before
+	// commit. The admin statement begins with the old PENDING Run result.
+	for _, statement := range []string{
+		`UPDATE allocations SET lifecycle_state='ALLOCATION_LIFECYCLE_STATE_RELEASED' WHERE allocation_id='alloc-final-snapshot'`,
+		`UPDATE runs SET rootfs_snapshot_result='{"status":"ROOTFS_SNAPSHOT_STATUS_READY"}' WHERE run_id='run-final-snapshot'`,
+		`UPDATE allocation_reconcile_queue SET claim_owner='', claim_expires_at=NULL WHERE allocation_id='alloc-final-snapshot'`,
+	} {
+		if _, err := publication.Exec(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var clearErr error
+	workers.Go(func() {
+		_, clearErr = pgadmin.NewStore(db).ClearAllocationLifecycleRetry(ctx, allocationkernel.ClearLifecycleRetryRequest{
+			AllocationID: "alloc-final-snapshot", OperatorReason: "clear terminal allocation",
+		}, now)
+	})
+	pid := int32(publication.Conn().PgConn().PID())
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var blocked bool
+		if err := db.Pool().QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))
+		`, pid).Scan(&blocked); err != nil {
+			t.Fatalf("observe admin waiting for snapshot publication: %v", err)
+		}
+		if blocked {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("admin did not wait for snapshot publication: %v", ctx.Err())
+		case <-ticker.C:
+		}
+	}
+	if err := publication.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	workers.Wait()
+	if grpcstatus.Code(clearErr) != codes.FailedPrecondition ||
+		!strings.Contains(grpcstatus.Convert(clearErr).Message(), "rootfs snapshot release acknowledgement is pending") {
+		t.Fatalf("clear queued release after publication = %v, want pending snapshot acknowledgement", clearErr)
 	}
 }
 

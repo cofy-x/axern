@@ -14,8 +14,10 @@ type LifecycleRetryClearanceInput struct {
 	RunStatus              string
 	HasActiveAccessGrant   bool
 	HasActiveTunnelSession bool
-	// Derived from the canonical Run binding while its release retry exists.
+	// A queued release can still own a receipt for a frozen Workspace binding
+	// or a published rootfs snapshot.
 	HasPendingWorkspaceAcknowledgement bool
+	RootfsSnapshotStatus               string
 }
 
 type LifecycleRetryClearance struct {
@@ -36,6 +38,9 @@ func EvaluateLifecycleRetryClearance(in LifecycleRetryClearanceInput) LifecycleR
 	}
 	if in.HasPendingWorkspaceAcknowledgement {
 		return blockedLifecycleRetryClearance("Workspace release acknowledgement is pending")
+	}
+	if in.RootfsSnapshotStatus == runv1.RootfsSnapshotStatus_ROOTFS_SNAPSHOT_STATUS_READY.String() {
+		return blockedLifecycleRetryClearance("rootfs snapshot release acknowledgement is pending")
 	}
 	return evaluateRunLifecycleRetryClearance(in)
 }

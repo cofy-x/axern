@@ -294,43 +294,39 @@ func ScheduleClaimedReconcile(ctx context.Context, executor reconcileExecutor, r
 	return tag.RowsAffected() == 1, nil
 }
 
+const lifecycleRetrySelect = `
+	SELECT q.allocation_id, a.run_id, r.environment_id, a.lifecycle_state, a.node_id, n.node_target,
+		q.reconcile_attempts, q.last_error, q.next_run_at, q.created_at, q.updated_at,
+		EXISTS (
+			SELECT 1 FROM allocation_access_grants ag
+			WHERE ag.allocation_id = q.allocation_id AND ag.revoked = FALSE AND ag.expires_at > $1
+		),
+		EXISTS (
+			SELECT 1 FROM tunnel_sessions ts
+			WHERE ts.allocation_id = q.allocation_id AND ts.status IN ($2, $3, $4)
+		),
+		r.status, r.workspace_binding <> '{}'::jsonb, COALESCE(r.rootfs_snapshot_result->>'status', '')
+	FROM allocation_reconcile_queue q
+	JOIN allocations a ON a.allocation_id = q.allocation_id
+	JOIN runs r ON r.run_id = a.run_id
+	JOIN nodes n ON n.node_id = a.node_id
+`
+
 func ListLifecycleRetries(ctx context.Context, queryer reconcileQueryer, filter allocationkernel.LifecycleRetryFilter, now time.Time) ([]allocationkernel.LifecycleRetryItem, error) {
 	filter = allocationkernel.NormalizeLifecycleRetryFilter(filter)
-	rows, err := queryer.Query(ctx, `
-		SELECT q.allocation_id, a.run_id, r.environment_id, a.lifecycle_state, a.node_id, n.node_target,
-			q.reconcile_attempts, q.last_error, q.next_run_at, q.created_at, q.updated_at,
-			a.lifecycle_state,
-			EXISTS (
-				SELECT 1 FROM allocation_access_grants ag
-				WHERE ag.allocation_id = q.allocation_id AND ag.revoked = FALSE AND ag.expires_at > $1
-			),
-			EXISTS (
-				SELECT 1 FROM tunnel_sessions ts
-				WHERE ts.allocation_id = q.allocation_id
-				  AND ts.status IN ($4, $5, $6)
-			),
-			COALESCE((
-				SELECT r.status FROM runs r
-				WHERE r.run_id = a.run_id
-				LIMIT 1
-			), ''), r.workspace_binding <> '{}'::jsonb
-		FROM allocation_reconcile_queue q
-		JOIN allocations a ON a.allocation_id = q.allocation_id
-		JOIN runs r ON r.run_id = a.run_id
-		JOIN nodes n ON n.node_id = a.node_id
-		WHERE (NOT $2 OR q.next_run_at <= $1)
+	rows, err := queryer.Query(ctx, lifecycleRetrySelect+`
+		WHERE (NOT $5 OR q.next_run_at <= $1)
 		ORDER BY q.created_at ASC, q.allocation_id ASC
-		LIMIT $3
-	`, now.UTC(), filter.DueOnly, filter.Limit,
+		LIMIT $6
+	`, now.UTC(),
 		tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_PENDING.String(),
 		tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_RUNNING.String(),
-		tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_DEGRADED.String())
+		tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_DEGRADED.String(),
+		filter.DueOnly, filter.Limit)
 	if err != nil {
 		return nil, fmt.Errorf("query allocation lifecycle retry queue: %w", err)
 	}
 	defer rows.Close()
-
-	now = now.UTC()
 	return scanLifecycleRetryRows(rows, now)
 }
 
@@ -339,34 +335,11 @@ func DebugReconcileItems(ctx context.Context, queryer reconcileQueryer, now time
 }
 
 func LoadLifecycleRetry(ctx context.Context, queryer reconcileQueryer, allocationID string, now time.Time) (*allocationkernel.LifecycleRetryItem, bool, error) {
-	rows, err := queryer.Query(ctx, `
-		SELECT q.allocation_id, a.run_id, r.environment_id, a.lifecycle_state, a.node_id, n.node_target,
-			q.reconcile_attempts, q.last_error, q.next_run_at, q.created_at, q.updated_at,
-			a.lifecycle_state,
-			EXISTS (
-				SELECT 1 FROM allocation_access_grants ag
-				WHERE ag.allocation_id = q.allocation_id AND ag.revoked = FALSE AND ag.expires_at > $2
-			),
-			EXISTS (
-				SELECT 1 FROM tunnel_sessions ts
-				WHERE ts.allocation_id = q.allocation_id
-				  AND ts.status IN ($3, $4, $5)
-			),
-			COALESCE((
-				SELECT r.status FROM runs r
-				WHERE r.run_id = a.run_id
-				LIMIT 1
-			), ''), r.workspace_binding <> '{}'::jsonb
-		FROM allocation_reconcile_queue q
-		JOIN allocations a ON a.allocation_id = q.allocation_id
-		JOIN runs r ON r.run_id = a.run_id
-		JOIN nodes n ON n.node_id = a.node_id
-		WHERE q.allocation_id = $1
-		LIMIT 1
-	`, strings.TrimSpace(allocationID), now.UTC(),
+	rows, err := queryer.Query(ctx, lifecycleRetrySelect+` WHERE q.allocation_id = $5`, now.UTC(),
 		tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_PENDING.String(),
 		tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_RUNNING.String(),
-		tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_DEGRADED.String())
+		tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_DEGRADED.String(),
+		strings.TrimSpace(allocationID))
 	if err != nil {
 		return nil, false, fmt.Errorf("load allocation lifecycle retry: %w", err)
 	}
@@ -386,13 +359,12 @@ func scanLifecycleRetryRows(rows pgx.Rows, now time.Time) ([]allocationkernel.Li
 	out := make([]allocationkernel.LifecycleRetryItem, 0)
 	for rows.Next() {
 		var item allocationkernel.LifecycleRetryItem
-		var lifecycleState string
 		clearanceInput := allocationkernel.LifecycleRetryClearanceInput{}
 		if err := rows.Scan(
 			&item.AllocationID,
 			&item.RunID,
 			&item.EnvironmentID,
-			&lifecycleState,
+			&clearanceInput.AllocationState,
 			&item.NodeID,
 			&item.NodeTarget,
 			&item.ReconcileAttempts,
@@ -400,15 +372,15 @@ func scanLifecycleRetryRows(rows pgx.Rows, now time.Time) ([]allocationkernel.Li
 			&item.NextRunAt,
 			&item.CreatedAt,
 			&item.UpdatedAt,
-			&clearanceInput.AllocationState,
 			&clearanceInput.HasActiveAccessGrant,
 			&clearanceInput.HasActiveTunnelSession,
 			&clearanceInput.RunStatus,
 			&clearanceInput.HasPendingWorkspaceAcknowledgement,
+			&clearanceInput.RootfsSnapshotStatus,
 		); err != nil {
 			return nil, err
 		}
-		item.LifecycleState = allocationkernel.ParseLifecycleState(lifecycleState).String()
+		item.LifecycleState = allocationkernel.ParseLifecycleState(clearanceInput.AllocationState).String()
 		item.AgeSeconds = max(int64(now.Sub(item.CreatedAt).Seconds()), 0)
 		item.Due = !item.NextRunAt.After(now)
 		clearanceInput.AllocationID = item.AllocationID
