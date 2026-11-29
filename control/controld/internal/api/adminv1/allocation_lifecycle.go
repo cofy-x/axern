@@ -32,10 +32,9 @@ func (s *Server) ForceAllocationLifecycleRetry(ctx context.Context, req *private
 		return nil, grpcstatus.Error(codes.Unavailable, "allocation lifecycle admin is unavailable")
 	}
 	now := s.now()
-	item, err := s.deps.AllocationLifecycleRetries.ForceAllocationLifecycleRetry(ctx, allocationkernel.ForceLifecycleRetryRequest{
+	item, err := s.deps.AllocationLifecycleRetries.ForceAllocationLifecycleRetry(ctx, allocationkernel.LifecycleRetryAction{
 		AllocationID:   req.GetAllocationID(),
 		OperatorReason: req.GetOperatorReason(),
-		RequestedRunAt: now,
 	}, now)
 	if err != nil {
 		return nil, err
@@ -48,7 +47,7 @@ func (s *Server) FailAllocationLifecycleRetry(ctx context.Context, req *privatea
 		return nil, grpcstatus.Error(codes.Unavailable, "allocation lifecycle admin is unavailable")
 	}
 	now := s.now()
-	item, err := s.deps.AllocationLifecycleRetries.FailAllocationLifecycleRetry(ctx, allocationkernel.FailLifecycleRetryRequest{
+	item, err := s.deps.AllocationLifecycleRetries.FailAllocationLifecycleRetry(ctx, allocationkernel.LifecycleRetryAction{
 		AllocationID:   req.GetAllocationID(),
 		OperatorReason: req.GetOperatorReason(),
 	}, now)
@@ -63,7 +62,7 @@ func (s *Server) ClearAllocationLifecycleRetry(ctx context.Context, req *private
 		return nil, grpcstatus.Error(codes.Unavailable, "allocation lifecycle admin is unavailable")
 	}
 	now := s.now()
-	item, err := s.deps.AllocationLifecycleRetries.ClearAllocationLifecycleRetry(ctx, allocationkernel.ClearLifecycleRetryRequest{
+	item, err := s.deps.AllocationLifecycleRetries.ClearAllocationLifecycleRetry(ctx, allocationkernel.LifecycleRetryAction{
 		AllocationID:   req.GetAllocationID(),
 		OperatorReason: req.GetOperatorReason(),
 	}, now)

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import os
 from collections.abc import AsyncGenerator, Iterable
 from typing import Awaitable, BinaryIO, TypeVar
 
@@ -16,16 +15,16 @@ from axern.control.run.v1 import run_pb2, run_pb2_grpc
 from axern.control.workspace.v1 import workspace_pb2, workspace_pb2_grpc
 from axern.node.sandbox.v1 import node_pb2, node_pb2_grpc
 from axern.control.tunnel.v1 import tunnel_pb2, tunnel_pb2_grpc
+from axern_sdk._internal.run_state import rootfs_snapshot_result, run_is_terminal
 from axern_sdk._internal.channel import async_control_channel
 from axern_sdk._internal.errors import sandbox_rpc_error
 from axern_sdk._internal.resources import ResourceQuantity
 from axern_sdk._internal.specs import environment_spec, execution_projections, run_request
-from axern_sdk.context import load_context
+from axern_sdk.context import _context_channel_options, _env_connection, load_context
 from axern_sdk.errors import SandboxLifecycleError, SandboxTimeoutError
 from axern_sdk.network_policy import NetworkPolicy
 from axern_sdk.client import (
     DEFAULT_ENDPOINT,
-    _run_is_terminal,
     _is_transient_stream_code,
     _STREAM_RETRY_MAX_SECONDS,
     _STREAM_RETRY_MIN_SECONDS,
@@ -116,32 +115,19 @@ class AsyncAxernClient:
     ) -> "AsyncAxernClient":
         """Create an async control-plane client from Axern SDK environment variables."""
 
-        return cls(
-            target or os.getenv("AXERN_ENDPOINT", DEFAULT_ENDPOINT),
-            channel=channel,
-            tls_ca_cert=tls_ca_cert or os.getenv("AXERN_TLS_CA_CERT") or None,
-            tls_cert=tls_cert or os.getenv("AXERN_TLS_CERT") or None,
-            tls_key=tls_key or os.getenv("AXERN_TLS_KEY") or None,
-            tls_server_name=tls_server_name
-            or os.getenv("AXERN_TLS_SERVER_NAME")
-            or None,
-            proxy_mode=proxy_mode or os.getenv("AXERN_PROXY_MODE", "env"),
+        endpoint, options = _env_connection(
+            target, DEFAULT_ENDPOINT, tls_ca_cert=tls_ca_cert, tls_cert=tls_cert,
+            tls_key=tls_key, tls_server_name=tls_server_name, proxy_mode=proxy_mode,
         )
+        return cls(endpoint, channel=channel, **options)
+
 
     @classmethod
     def from_context(
         cls, path: str, name: str = "", *, channel: grpc.aio.Channel | None = None
     ) -> "AsyncAxernClient":
         context = load_context(path, name)
-        return cls(
-            context.endpoint,
-            channel=channel,
-            tls_ca_cert=context.tls.ca_cert,
-            tls_cert=context.tls.cert,
-            tls_key=context.tls.key,
-            tls_server_name=context.tls.server_name,
-            proxy_mode=context.proxy_mode,
-        )
+        return cls(context.endpoint, channel=channel, **_context_channel_options(context))
 
     @property
     def environments(self) -> environment_pb2_grpc.EnvironmentControlStub:
@@ -511,27 +497,13 @@ class AsyncAxernClient:
         deadline = None if timeout is None else loop.time() + timeout
         run = await self.get_run(run_id, timeout=timeout)
 
-        def result(current: run_pb2.Run) -> run_pb2.RootfsSnapshotResult | None:
-            if not current.HasField("rootfs_snapshot"):
-                raise SandboxLifecycleError(
-                    f"run {run_id} did not request a rootfs snapshot"
-                )
-            if current.rootfs_snapshot.status == run_pb2.ROOTFS_SNAPSHOT_STATUS_READY:
-                return current.rootfs_snapshot
-            if current.rootfs_snapshot.status == run_pb2.ROOTFS_SNAPSHOT_STATUS_FAILED:
-                raise SandboxLifecycleError(
-                    f"run {run_id} rootfs snapshot failed: "
-                    f"{current.rootfs_snapshot.message}"
-                )
-            return None
-
-        if snapshot := result(run):
+        if snapshot := rootfs_snapshot_result(run_id, run):
             return snapshot
         remaining = None if deadline is None else max(0.0, deadline - loop.time())
         async for updated in self.watch_run(
             run_id, after_version=run.version, timeout=remaining
         ):
-            if snapshot := result(updated):
+            if snapshot := rootfs_snapshot_result(run_id, updated):
                 return snapshot
         raise SandboxLifecycleError(
             f"run {run_id} watch ended before the rootfs snapshot was finalized"
@@ -608,13 +580,13 @@ class AsyncAxernClient:
         loop = asyncio.get_running_loop()
         deadline = None if timeout is None else loop.time() + timeout
         run = await self.get_run(run_id, timeout=timeout)
-        if _run_is_terminal(run):
+        if run_is_terminal(run):
             return run
         remaining = None if deadline is None else max(0.0, deadline - loop.time())
         async for updated in self.watch_run(
             run_id, after_version=run.version, timeout=remaining
         ):
-            if _run_is_terminal(updated):
+            if run_is_terminal(updated):
                 return updated
         raise SandboxLifecycleError(f"run {run_id} watch ended before a terminal state")
 

@@ -88,7 +88,7 @@ Lifecycle transactions lock the Allocation before its queue row. Node reports, c
 
 Capability loss has no controld queue or transition-history table. Axnoded owns the crash-safe Allocation-scoped verification/termination intent. Controld persists only the latest ordered Node summary and condition projection; its lifecycle queue remains limited to create/delete convergence.
 
-`admin_audit_events` records operator mutations before lifecycle coordination state changes. It is distinct from quota decisions and workload event history.
+The [audit adapter](../internal/postgres/audit/events.go) appends each operator audit event to `admin_audit_events` in the transaction that changes lifecycle or access state. It also reads operator history for the admin API. Quota decisions and workload events have their own histories.
 
 ## Nodes, Execution Leases, and Access Grants
 

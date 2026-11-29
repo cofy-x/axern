@@ -1,6 +1,6 @@
 package natbench
 
-import "sort"
+import "slices"
 
 func percentDelta(base, current float64) *float64 {
 	if base == 0 {
@@ -10,35 +10,21 @@ func percentDelta(base, current float64) *float64 {
 	return &value
 }
 
-func medianFloat64(values []float64) float64 {
-	if len(values) == 0 {
-		return 0
+func sampleValues[S, V any](samples []S, field func(S) V) []V {
+	values := make([]V, len(samples))
+	for i, sample := range samples {
+		values[i] = field(sample)
 	}
-	sorted := append([]float64(nil), values...)
-	sort.Float64s(sorted)
-	return sorted[len(sorted)/2]
+	return values
 }
 
-func medianUint64(values []uint64) uint64 {
-	if len(values) == 0 {
+func medianField[S any, V int64 | uint64 | float64](samples []S, field func(S) V) V {
+	if len(samples) == 0 {
 		return 0
 	}
-	sorted := append([]uint64(nil), values...)
-	sort.Slice(sorted, func(i, j int) bool {
-		return sorted[i] < sorted[j]
-	})
-	return sorted[len(sorted)/2]
-}
-
-func medianInt64(values []int64) int64 {
-	if len(values) == 0 {
-		return 0
-	}
-	sorted := append([]int64(nil), values...)
-	sort.Slice(sorted, func(i, j int) bool {
-		return sorted[i] < sorted[j]
-	})
-	return sorted[len(sorted)/2]
+	values := sampleValues(samples, field)
+	slices.Sort(values)
+	return values[len(values)/2]
 }
 
 func mostCommonString(values []string) string {
@@ -90,6 +76,6 @@ func appendUniqueStrings(base []string, values ...string) []string {
 		seen[value] = struct{}{}
 		out = append(out, value)
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }

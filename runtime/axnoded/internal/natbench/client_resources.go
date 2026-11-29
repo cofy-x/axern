@@ -353,7 +353,7 @@ func readTCPTableStats() (TCPTableStats, bool, error) {
 		if err != nil {
 			return TCPTableStats{}, false, fmt.Errorf("parse %s: %w", path, err)
 		}
-		out = mergeTCPTableStats(out, stats)
+		out = addTCPTableStats(out, stats)
 		collected = true
 	}
 	return out, collected, nil
@@ -381,23 +381,6 @@ func parseTCPTable(text string) (TCPTableStats, error) {
 		assignTCPTableState(&stats, state)
 	}
 	return stats, nil
-}
-
-func mergeTCPTableStats(a, b TCPTableStats) TCPTableStats {
-	return TCPTableStats{
-		Entries:     a.Entries + b.Entries,
-		Established: a.Established + b.Established,
-		SynSent:     a.SynSent + b.SynSent,
-		SynRecv:     a.SynRecv + b.SynRecv,
-		FinWait1:    a.FinWait1 + b.FinWait1,
-		FinWait2:    a.FinWait2 + b.FinWait2,
-		TimeWait:    a.TimeWait + b.TimeWait,
-		Close:       a.Close + b.Close,
-		CloseWait:   a.CloseWait + b.CloseWait,
-		LastAck:     a.LastAck + b.LastAck,
-		Listen:      a.Listen + b.Listen,
-		Closing:     a.Closing + b.Closing,
-	}
 }
 
 func assignTCPTableState(stats *TCPTableStats, state uint64) {

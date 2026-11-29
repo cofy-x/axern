@@ -16,39 +16,22 @@ import (
 	appgateway "github.com/cofy-x/axern/control/controld/internal/application/gateway"
 	appnode "github.com/cofy-x/axern/control/controld/internal/application/node"
 	apprun "github.com/cofy-x/axern/control/controld/internal/application/run"
-	reconcilekernel "github.com/cofy-x/axern/control/controld/internal/kernel/reconcile"
 	"github.com/cofy-x/axern/control/controld/internal/placement"
+	pgaudit "github.com/cofy-x/axern/control/controld/internal/postgres/audit"
 	pggateway "github.com/cofy-x/axern/control/controld/internal/postgres/gateway"
 )
 
-type publicProfile struct {
-	environments publicv1.Environments
-	secrets      publicv1.Secrets
-	runs         publicv1.Runs
-}
-
-type nodeProfile struct {
-	allocations appnode.AllocationControl
-}
-
-type apiProfile struct {
-	admin            appadmin.AllocationLifecycleControl
-	adminAudit       appadmin.AuditControl
-	adminReliability appadmin.ReliabilityControl
-	adminNodes       appadmin.NodeControl
-	public           publicProfile
-	node             nodeProfile
-}
-
 func (a *App) buildAPIs() {
-	selector := a.newPlacementSelector()
-	profile := a.buildAPIProfile(selector)
+	now := func() time.Time { return a.now() }
+	selector := placement.NewSelector(a.registry, a.placement, now).WithObserver(placementMetricsObserver{})
+	allocations := appnode.NewAuthoritative(a.runStore)
+	health := nodeHealthSource{store: a.adminPG, heartbeatWindow: a.heartbeatFreshnessWindow, summaryWindow: a.summaryFreshnessWindow}
 	a.adminAPI = apiadminv1.New(apiadminv1.Dependencies{
-		Now:                        func() time.Time { return a.now() },
-		AllocationLifecycleRetries: profile.admin,
-		AdminAuditEvents:           profile.adminAudit,
-		Reliability:                profile.adminReliability,
-		Nodes:                      profile.adminNodes,
+		Now:                        now,
+		AllocationLifecycleRetries: a.adminPG,
+		AdminAuditEvents:           pgaudit.NewReader(a.db),
+		Reliability:                appadmin.NewReliabilityControl(a.adminPG, a.reconcileHealthSnapshot, a.backgroundReconcileTimeout(), health),
+		Nodes:                      appadmin.NewNodeControl(a.adminPG, a.registry, a.heartbeatFreshnessWindow),
 		CapabilityDiagnostics:      a.adminPG,
 		NodeHeartbeatWindow:        a.heartbeatFreshnessWindow,
 		NodeSummaryWindow:          a.summaryFreshnessWindow,
@@ -56,91 +39,40 @@ func (a *App) buildAPIs() {
 	})
 	a.identityAPI = apiidentityv1.New()
 	a.publicAPI = publicv1.New(publicv1.Dependencies{
-		Now:          func() time.Time { return a.now() },
-		Environments: profile.public.environments,
-		Secrets:      profile.public.secrets,
-		Runs:         profile.public.runs,
+		Now:          now,
+		Environments: appenvironment.NewAuthoritative(a.imageResolver, a.secretDB, a.runStore),
+		Secrets:      a.secretDB,
+		Runs:         apprun.NewAuthoritative(a.runStore, selector),
 		Workspaces:   a.workspaceService,
 		Tunnels:      a.tunnelPG,
 		Namespaces:   a.namespacePG,
 		Quotas:       a.namespacePG,
 	})
 	a.nodeAPI = apinodev1.New(apinodev1.Dependencies{
-		Now:         func() time.Time { return a.now() },
+		Now:         now,
 		NodeStore:   a.nodeStore,
 		Registry:    a.registry,
-		Reporter:    appnode.NewReporter(a.nodeStore, a.registry, profile.node.allocations, func() time.Time { return a.now() }),
-		Allocations: profile.node.allocations,
+		Reporter:    appnode.NewReporter(a.nodeStore, a.registry, allocations, now),
+		Allocations: allocations,
 		Tunnels:     a.tunnelPG,
 	})
 	a.nodeReconciler = appnode.NewAvailabilityReconciler(appnode.AvailabilityReconcilerDeps{
 		Nodes:           a.nodeStore,
 		Lifecycle:       a.registry,
-		Allocations:     profile.node.allocations,
+		Allocations:     allocations,
 		HeartbeatWindow: a.heartbeatFreshnessWindow,
 	})
 	a.relayAPI = apirelayv1.New(apirelayv1.Dependencies{
-		Now:     func() time.Time { return a.now() },
+		Now:     now,
 		Tunnels: a.tunnelPG,
 	})
-	if a.db != nil && a.runStore != nil {
-		a.gatewayAPI = apigatewayv1.New(apigatewayv1.Dependencies{
-			Now:        func() time.Time { return a.now() },
-			Resolver:   appgateway.NewResolver(pggateway.NewReader(a.db), a.runStore),
-			DefaultTTL: defaultAllocationAccessGrantTTL,
-			Access:     a.accessControl,
-			Tunnels:    a.tunnelPG,
-		})
-	}
-}
-
-func (a *App) buildAPIProfile(selector *placement.Selector) apiProfile {
-	return a.authoritativeProfile(selector)
-}
-
-func (a *App) newPlacementSelector() *placement.Selector {
-	return placement.NewSelector(
-		a.registry,
-		a.placement,
-		func() time.Time { return a.now() },
-	).WithObserver(placementMetricsObserver{})
-}
-
-func (a *App) buildPublicProfile(environments publicv1.Environments, secrets publicv1.Secrets, runs publicv1.Runs) publicProfile {
-	return publicProfile{
-		environments: environments,
-		secrets:      secrets,
-		runs:         runs,
-	}
-}
-
-func (a *App) newAuthoritativeNodeProfile() nodeProfile {
-	return nodeProfile{
-		allocations: appnode.NewAuthoritative(a.runStore),
-	}
-}
-
-func (a *App) authoritativeProfile(selector *placement.Selector) apiProfile {
-	runs := apprun.NewAuthoritative(a.runStore, selector)
-	environments := appenvironment.NewAuthoritative(a.imageResolver, a.secretDB, a.runStore)
-	profile := apiProfile{
-		admin:      appadmin.NewAllocationLifecycleControl(a.adminPG),
-		adminAudit: appadmin.NewAuditControl(a.adminPG),
-		adminReliability: appadmin.NewReliabilityControl(a.adminPG, func() reconcilekernel.HealthSnapshot {
-			if a.reconcileHealth == nil {
-				return reconcilekernel.EmptyHealthSnapshot()
-			}
-			return a.reconcileHealth.Snapshot()
-		}, a.backgroundReconcileTimeout(), nodeHealthSource{store: a.adminPG, heartbeatWindow: a.heartbeatFreshnessWindow, summaryWindow: a.summaryFreshnessWindow}),
-		public: a.buildPublicProfile(
-			environments,
-			a.secretDB,
-			runs,
-		),
-	}
-	profile.adminNodes = appadmin.NewNodeControl(a.adminPG, a.registry, a.heartbeatFreshnessWindow)
-	profile.node = a.newAuthoritativeNodeProfile()
-	return profile
+	a.gatewayAPI = apigatewayv1.New(apigatewayv1.Dependencies{
+		Now:        now,
+		Resolver:   appgateway.NewResolver(pggateway.NewReader(a.db), a.runStore),
+		DefaultTTL: defaultAllocationAccessGrantTTL,
+		Access:     a.accessControl,
+		Tunnels:    a.tunnelPG,
+	})
 }
 
 func (a *App) AdminV1Handler() *apiadminv1.Server { return a.adminAPI }

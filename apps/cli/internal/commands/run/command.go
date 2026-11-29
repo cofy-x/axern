@@ -22,6 +22,7 @@ import (
 	environmentv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/environment/v1"
 	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
 	nodesandboxv1 "github.com/cofy-x/axern/sdk/go/gen/axern/node/sandbox/v1"
+	"github.com/cofy-x/axern/sdk/go/runstate"
 	"github.com/spf13/cobra"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -191,34 +192,14 @@ func execute(runtime command.Runtime, cmd *cobra.Command, options *createOptions
 }
 
 func terminalWorkloadExitError(run *runv1.Run) error {
-	if run == nil || run.GetExitCode() == 0 {
-		return nil
-	}
-	switch run.GetStatus() {
-	case runv1.RunStatus_RUN_STATUS_SUCCEEDED,
-		runv1.RunStatus_RUN_STATUS_FAILED,
-		runv1.RunStatus_RUN_STATUS_CANCELLED:
+	if run.GetExitCode() != 0 && runstate.IsTerminal(run.GetStatus()) {
 		return command.ExitError{Code: int(run.GetExitCode())}
-	default:
-		return nil
 	}
+	return nil
 }
 
 func canReadOutputAfterInitialWait(run *runv1.Run, waitErr error) bool {
-	if waitErr == nil {
-		return true
-	}
-	if run == nil {
-		return false
-	}
-	switch run.GetStatus() {
-	case runv1.RunStatus_RUN_STATUS_SUCCEEDED,
-		runv1.RunStatus_RUN_STATUS_FAILED,
-		runv1.RunStatus_RUN_STATUS_CANCELLED:
-		return true
-	default:
-		return false
-	}
+	return waitErr == nil || runstate.IsTerminal(run.GetStatus())
 }
 
 func (o *createOptions) bind(cmd *cobra.Command) {

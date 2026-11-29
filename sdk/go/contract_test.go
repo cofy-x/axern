@@ -17,6 +17,7 @@ import (
 	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
 	tunnelv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
 	workspacev1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/workspace/v1"
+	"github.com/cofy-x/axern/sdk/go/runstate"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -386,5 +387,31 @@ func loadContract(t *testing.T, name string, target any) {
 	}
 	if err := json.Unmarshal(data, target); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRunStateContract(t *testing.T) {
+	var states []struct {
+		Name     string
+		Value    runv1.RunStatus
+		Terminal bool
+	}
+	loadContract(t, "run_states.json", &states)
+	var terminalNames []string
+	names := make(map[int32]string)
+	for _, state := range states {
+		names[int32(state.Value)] = state.Name
+		if runstate.IsTerminal(state.Value) != state.Terminal {
+			t.Fatalf("%s: terminal = %t, want %t", state.Name, !state.Terminal, state.Terminal)
+		}
+		if state.Terminal {
+			terminalNames = append(terminalNames, state.Name)
+		}
+	}
+	if !reflect.DeepEqual(names, runv1.RunStatus_name) {
+		t.Fatalf("fixture states %v differ from the protobuf enum %v", names, runv1.RunStatus_name)
+	}
+	if !slices.Equal(runstate.TerminalNames(), terminalNames) || runstate.IsTerminal(runv1.RunStatus(99)) {
+		t.Fatal("unexpected terminal Run statuses")
 	}
 }

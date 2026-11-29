@@ -11,6 +11,7 @@ import (
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 	environmentv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/environment/v1"
 	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
+	"github.com/cofy-x/axern/sdk/go/runstate"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
 )
@@ -93,7 +94,7 @@ func cleanupProbe(parent context.Context, session *Session, runID, environmentID
 		resp, err := session.Run.GetRun(ctx, &runv1.GetRunRequest{RunID: runID})
 		if err != nil && grpcstatus.Code(err) != codes.NotFound {
 			result = errors.Join(result, err)
-		} else if err == nil && !terminalRun(resp.GetRun()) {
+		} else if err == nil && !runstate.IsTerminal(resp.GetRun().GetStatus()) {
 			if _, cancelErr := session.Run.CancelRun(ctx, &runv1.CancelRunRequest{RunID: runID}); cancelErr != nil && grpcstatus.Code(cancelErr) != codes.NotFound {
 				result = errors.Join(result, cancelErr)
 			}
@@ -106,16 +107,4 @@ func cleanupProbe(parent context.Context, session *Session, runID, environmentID
 		}
 	}
 	return result
-}
-
-func terminalRun(run *runv1.Run) bool {
-	if run == nil {
-		return false
-	}
-	switch run.GetStatus() {
-	case runv1.RunStatus_RUN_STATUS_SUCCEEDED, runv1.RunStatus_RUN_STATUS_FAILED, runv1.RunStatus_RUN_STATUS_CANCELLED:
-		return true
-	default:
-		return false
-	}
 }

@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
-	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
+	"github.com/cofy-x/axern/sdk/go/runstate"
 )
 
 // ListNodeExecutionAllocationIDs returns the complete desired execution set
@@ -21,15 +21,13 @@ func (s *Store) ListNodeExecutionAllocationIDs(ctx context.Context, nodeID strin
 		JOIN nodes n ON n.node_id = a.node_id AND n.lifecycle_status = 'active'
 		WHERE a.node_id = $1
 		  AND a.lifecycle_state IN ($2, $3, $4)
-		  AND r.status NOT IN ($5, $6, $7)
+		  AND r.status <> ALL($5::text[])
 		ORDER BY a.allocation_id
 	`, strings.TrimSpace(nodeID),
 		commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_BOUND.String(),
 		commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_STARTING.String(),
 		commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_ACTIVE.String(),
-		runv1.RunStatus_RUN_STATUS_SUCCEEDED.String(),
-		runv1.RunStatus_RUN_STATUS_FAILED.String(),
-		runv1.RunStatus_RUN_STATUS_CANCELLED.String())
+		runstate.TerminalNames())
 	if err != nil {
 		return nil, fmt.Errorf("list node execution allocations: %w", err)
 	}

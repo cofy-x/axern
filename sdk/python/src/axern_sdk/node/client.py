@@ -17,17 +17,9 @@ from axern_sdk.node.computer_use_client import AllocationComputerUseMixin
 from axern_sdk.node.file_client import AllocationFileMixin
 from axern_sdk.node.models import ExecCommand, ExecResult, ProcessEvent
 from axern_sdk.node.process import SandboxProcess, process_request_iterator
-from axern_sdk.node.protocol import exec_spec, text_exec_result
+from axern_sdk.node.protocol import ExecOutputCollector, exec_spec, process_open_request, text_exec_result
 
-_MAX_COLLECTED_EXEC_OUTPUT_BYTES = 1 << 20
 _PROCESS_REQUEST_QUEUE_CAPACITY = 64
-
-def _process_initial_size(cols: int, rows: int) -> node_pb2.TerminalResize | None:
-    if (cols == 0) != (rows == 0):
-        raise ValueError("initial_cols and initial_rows must both be zero or both be positive")
-    if cols < 0 or rows < 0:
-        raise ValueError("initial_cols and initial_rows must both be positive")
-    return None if cols == 0 else node_pb2.TerminalResize(cols=cols, rows=rows)
 
 
 class AllocationClient(AllocationCapabilityMixin, AllocationComputerUseMixin, AllocationFileMixin):
@@ -128,18 +120,12 @@ class AllocationClient(AllocationCapabilityMixin, AllocationComputerUseMixin, Al
         rpc_timeout: float | None = None,
     ) -> SandboxProcess:
         argv = exec_argv(command, shell=shell)
-        initial_size = _process_initial_size(initial_cols, initial_rows)
+        open_request = process_open_request(
+            self._allocation_id, argv, cols=initial_cols, rows=initial_rows,
+            env=env, cwd=cwd, timeout_seconds=timeout_seconds, user=user, tty=tty,
+        )
         channel = self._gateway_channel()
         requests: queue.Queue[object | None] = queue.Queue(maxsize=_PROCESS_REQUEST_QUEUE_CAPACITY)
-        open_payload = node_pb2.ProcessOpen(
-            allocation_id=self._allocation_id,
-            spec=exec_spec(argv, env=env, cwd=cwd, timeout_seconds=timeout_seconds, user=user, tty=tty),
-        )
-        if initial_size is not None:
-            open_payload.initial_size.CopyFrom(initial_size)
-        open_request = node_pb2.ProcessRequest(
-            open=open_payload
-        )
         try:
             responses = node_pb2_grpc.NodeSandboxStub(channel).Process(
                 process_request_iterator(open_request, requests),
@@ -232,38 +218,17 @@ class AllocationClient(AllocationCapabilityMixin, AllocationComputerUseMixin, Al
             tty=tty,
             rpc_timeout=rpc_timeout,
         )
-        stdout = bytearray()
-        stderr = bytearray()
-        exit_code: int | None = None
-        stdout_truncated = False
-        stderr_truncated = False
+        output = ExecOutputCollector()
         try:
             if input:
                 process.write(input)
             process.close_stdin()
             for event in process.events():
-                if event.stream == "stdout":
-                    remaining = _MAX_COLLECTED_EXEC_OUTPUT_BYTES - len(stdout)
-                    stdout.extend(event.data[:remaining])
-                    stdout_truncated = stdout_truncated or len(event.data) > remaining
-                elif event.stream == "stderr":
-                    remaining = _MAX_COLLECTED_EXEC_OUTPUT_BYTES - len(stderr)
-                    stderr.extend(event.data[:remaining])
-                    stderr_truncated = stderr_truncated or len(event.data) > remaining
-                elif event.exit_code is not None:
-                    exit_code = event.exit_code
+                output.consume(event)
         except BaseException:
             process.close()
             raise
-        if exit_code is None:
-            raise SandboxConnectionError("sandbox process ended without exit status")
-        return ExecResult(
-            exit_code=exit_code,
-            stdout=bytes(stdout),
-            stderr=bytes(stderr),
-            stdout_truncated=stdout_truncated,
-            stderr_truncated=stderr_truncated,
-        )
+        return output.result()
 
     def _gateway_channel(self) -> grpc.Channel:
         return self._client._channel

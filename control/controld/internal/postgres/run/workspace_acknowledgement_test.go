@@ -65,7 +65,7 @@ func TestWorkspaceReleaseAcknowledgementCannotBeClearedOrRetainedAway(t *testing
 	if retries[0].LifecycleState != commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_RELEASED.String() || retries[0].Clearable || retries[0].ClearBlockedReason != "Workspace release acknowledgement is pending" {
 		t.Fatalf("pending acknowledgement clearance=%+v", retries[0])
 	}
-	if _, err := admin.ClearAllocationLifecycleRetry(f.ctx, allocationkernel.ClearLifecycleRetryRequest{AllocationID: run.GetAllocationID(), OperatorReason: "test pending receipt protection"}, f.now); grpcstatus.Code(err) != codes.FailedPrecondition {
+	if _, err := admin.ClearAllocationLifecycleRetry(f.ctx, allocationkernel.LifecycleRetryAction{AllocationID: run.GetAllocationID(), OperatorReason: "test pending receipt protection"}, f.now); grpcstatus.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("manual clear before acknowledgement=%v", err)
 	}
 	retention := pgretention.NewPGStore(f.db)

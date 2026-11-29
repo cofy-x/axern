@@ -10,7 +10,6 @@ import (
 	"github.com/cofy-x/axern/control/controld/internal/postgres"
 	pgallocation "github.com/cofy-x/axern/control/controld/internal/postgres/allocation"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -28,22 +27,17 @@ func (s *Store) ListAllocationLifecycleRetries(ctx context.Context, filter alloc
 	return pgallocation.ListLifecycleRetries(ctx, s.db.Pool(), filter, now)
 }
 
-func (s *Store) ForceAllocationLifecycleRetry(ctx context.Context, req allocationkernel.ForceLifecycleRetryRequest, now time.Time) (*allocationkernel.LifecycleRetryItem, error) {
-	req = allocationkernel.NormalizeForceLifecycleRetryRequest(req)
-	if err := allocationkernel.ValidateForceLifecycleRetryRequest(req); err != nil {
+func (s *Store) ForceAllocationLifecycleRetry(ctx context.Context, req allocationkernel.LifecycleRetryAction, now time.Time) (*allocationkernel.LifecycleRetryItem, error) {
+	req, err := req.Normalize()
+	if err != nil {
 		return nil, err
 	}
-	runAt := req.RequestedRunAt
-	if runAt.IsZero() {
-		runAt = now
-	}
 	var out *allocationkernel.LifecycleRetryItem
-	err := s.withTx(ctx, func(tx pgx.Tx) error {
+	err = s.withTx(ctx, func(tx pgx.Tx) error {
 		if _, err := lockLifecycleRetry(ctx, tx, req.AllocationID, now); err != nil {
 			return err
 		}
-		if err := insertAdminAuditEvent(ctx, tx, adminAuditEvent{
-			EventID:        "admaudit-" + uuid.NewString(),
+		if err := insertAdminAuditEvent(ctx, tx, adminkernel.AuditEvent{
 			Operation:      adminkernel.AuditOperationForceAllocationLifecycleRetry,
 			TargetType:     adminkernel.AuditTargetAllocation,
 			TargetID:       req.AllocationID,
@@ -54,10 +48,10 @@ func (s *Store) ForceAllocationLifecycleRetry(ctx context.Context, req allocatio
 		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE allocation_reconcile_queue
-			SET next_run_at = $2, updated_at = $3,
+			SET next_run_at = $2, updated_at = $2,
 				claim_owner = '', claim_expires_at = NULL
 			WHERE allocation_id = $1
-		`, req.AllocationID, runAt.UTC(), now.UTC()); err != nil {
+		`, req.AllocationID, now.UTC()); err != nil {
 			return fmt.Errorf("force allocation lifecycle retry: %w", err)
 		}
 		item, err := loadLifecycleRetry(ctx, tx, req.AllocationID, now)
@@ -73,13 +67,13 @@ func (s *Store) ForceAllocationLifecycleRetry(ctx context.Context, req allocatio
 	return out, nil
 }
 
-func (s *Store) FailAllocationLifecycleRetry(ctx context.Context, req allocationkernel.FailLifecycleRetryRequest, now time.Time) (*allocationkernel.LifecycleRetryItem, error) {
-	req = allocationkernel.NormalizeFailLifecycleRetryRequest(req)
-	if err := allocationkernel.ValidateFailLifecycleRetryRequest(req); err != nil {
+func (s *Store) FailAllocationLifecycleRetry(ctx context.Context, req allocationkernel.LifecycleRetryAction, now time.Time) (*allocationkernel.LifecycleRetryItem, error) {
+	req, err := req.Normalize()
+	if err != nil {
 		return nil, err
 	}
 	var out *allocationkernel.LifecycleRetryItem
-	err := s.withTx(ctx, func(tx pgx.Tx) error {
+	err = s.withTx(ctx, func(tx pgx.Tx) error {
 		locked, err := lockLifecycleRetry(ctx, tx, req.AllocationID, now)
 		if err != nil {
 			return err
@@ -90,8 +84,7 @@ func (s *Store) FailAllocationLifecycleRetry(ctx context.Context, req allocation
 		if allocationkernel.IsCleanupState(allocationkernel.ParseLifecycleState(locked.AllocationState)) {
 			return grpcstatus.Errorf(codes.FailedPrecondition, "allocation lifecycle retry %q is already terminal; clear the retry instead", req.AllocationID)
 		}
-		if err := insertAdminAuditEvent(ctx, tx, adminAuditEvent{
-			EventID:        "admaudit-" + uuid.NewString(),
+		if err := insertAdminAuditEvent(ctx, tx, adminkernel.AuditEvent{
 			Operation:      adminkernel.AuditOperationFailAllocationLifecycleRetry,
 			TargetType:     adminkernel.AuditTargetAllocation,
 			TargetID:       req.AllocationID,
@@ -116,13 +109,13 @@ func (s *Store) FailAllocationLifecycleRetry(ctx context.Context, req allocation
 	return out, nil
 }
 
-func (s *Store) ClearAllocationLifecycleRetry(ctx context.Context, req allocationkernel.ClearLifecycleRetryRequest, now time.Time) (*allocationkernel.LifecycleRetryItem, error) {
-	req = allocationkernel.NormalizeClearLifecycleRetryRequest(req)
-	if err := allocationkernel.ValidateClearLifecycleRetryRequest(req); err != nil {
+func (s *Store) ClearAllocationLifecycleRetry(ctx context.Context, req allocationkernel.LifecycleRetryAction, now time.Time) (*allocationkernel.LifecycleRetryItem, error) {
+	req, err := req.Normalize()
+	if err != nil {
 		return nil, err
 	}
 	var out *allocationkernel.LifecycleRetryItem
-	err := s.withTx(ctx, func(tx pgx.Tx) error {
+	err = s.withTx(ctx, func(tx pgx.Tx) error {
 		locked, err := lockLifecycleRetry(ctx, tx, req.AllocationID, now)
 		if err != nil {
 			return err
@@ -139,8 +132,7 @@ func (s *Store) ClearAllocationLifecycleRetry(ctx context.Context, req allocatio
 		if err := requireRunConvergedForClear(ctx, tx, locked.Item); err != nil {
 			return err
 		}
-		if err := insertAdminAuditEvent(ctx, tx, adminAuditEvent{
-			EventID:        "admaudit-" + uuid.NewString(),
+		if err := insertAdminAuditEvent(ctx, tx, adminkernel.AuditEvent{
 			Operation:      adminkernel.AuditOperationClearAllocationLifecycleRetry,
 			TargetType:     adminkernel.AuditTargetAllocation,
 			TargetID:       req.AllocationID,

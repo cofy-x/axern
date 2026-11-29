@@ -1,14 +1,29 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from axern_sdk import AxernContext, TLSContext, load_context
+from axern_sdk import AsyncAxernClient, AxernClient, AxernContext, TLSContext, load_context
 
 
 class ContextTest(unittest.TestCase):
+    def test_env_precedence_at_both_client_constructors(self) -> None:
+        env = {"AXERN_ENDPOINT": "env:443", "AXERN_TLS_CA_CERT": "env-ca", "AXERN_TLS_CERT": "env-cert",
+               "AXERN_TLS_KEY": "env-key", "AXERN_TLS_SERVER_NAME": "env-host", "AXERN_PROXY_MODE": "direct"}
+        for client_type in (AxernClient, AsyncAxernClient):
+            with self.subTest(client=client_type), patch.dict(os.environ, env, clear=True), patch.object(
+                client_type, "__init__", return_value=None
+            ) as construct:
+                client_type.from_env(target="override:443", tls_ca_cert="override-ca", tls_cert="")
+                construct.assert_called_once_with(
+                    "override:443", channel=None, tls_ca_cert="override-ca", tls_cert="env-cert",
+                    tls_key="env-key", tls_server_name="env-host", proxy_mode="direct",
+                )
+
     def test_load_context_uses_explicit_schema(self) -> None:
         with tempfile.TemporaryDirectory(prefix="axern-context-") as temp:
             path = Path(temp) / "config.json"

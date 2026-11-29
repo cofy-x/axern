@@ -45,6 +45,7 @@ func TestWritableCapacityChargeRejectsUnsafeContainerID(t *testing.T) {
 	manager := newTestWritableCapacityManager(t, 0)
 
 	require.ErrorContains(t, manager.Charge("../escape", "runsc", 1, 1), "invalid container ID")
+	require.ErrorContains(t, manager.Charge("..", "runsc", 1, 1), "invalid container ID")
 	require.ErrorContains(t, manager.Charge("", "runsc", 1, 1), "invalid container ID")
 	require.ErrorContains(t, manager.Charge("escape;command", "runsc", 1, 1), "invalid container ID")
 	require.ErrorContains(t, manager.Release("../escape"), "invalid container ID")

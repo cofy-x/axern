@@ -9,6 +9,8 @@ from pathlib import Path
 
 import grpc
 
+from axern.control.run.v1 import run_pb2
+from axern_sdk._internal.run_state import run_is_terminal
 from axern_sdk._internal.errors import sandbox_rpc_error
 from axern_sdk._internal.resources import cpu_milli, memory_bytes
 from axern_sdk.client import AxernClient
@@ -43,6 +45,12 @@ class FakeRpcError(grpc.RpcError):
 
 
 class ContractV1Test(unittest.TestCase):
+    def test_run_states(self) -> None:
+        for state in load("run_states.json"):
+            self.assertEqual(run_pb2.RunStatus.Name(state["value"]), state["name"])
+            self.assertEqual(run_is_terminal(run_pb2.Run(status=state["value"])), state["terminal"])
+        self.assertFalse(run_is_terminal(run_pb2.Run(status=99)))
+
     def test_resource_quantities(self) -> None:
         contract = load("resources.json")
         for item in contract["cpu"]:

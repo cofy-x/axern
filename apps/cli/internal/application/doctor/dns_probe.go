@@ -14,6 +14,7 @@ import (
 	namespacev1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/namespace/v1"
 	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
 	secretv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/secret/v1"
+	"github.com/cofy-x/axern/sdk/go/runstate"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
 )
@@ -149,7 +150,7 @@ func cleanupDNSProbe(parent context.Context, session *Session, namespace, secret
 		response, err := session.Run.GetRun(ctx, &runv1.GetRunRequest{RunID: runID})
 		if err != nil && grpcstatus.Code(err) != codes.NotFound {
 			result = errors.Join(result, err)
-		} else if err == nil && !terminalRun(response.GetRun()) {
+		} else if err == nil && !runstate.IsTerminal(response.GetRun().GetStatus()) {
 			if _, cancelErr := session.Run.CancelRun(ctx, &runv1.CancelRunRequest{RunID: runID}); cancelErr != nil && grpcstatus.Code(cancelErr) != codes.NotFound {
 				result = errors.Join(result, cancelErr)
 			}

@@ -11,6 +11,7 @@ import (
 	allocationkernel "github.com/cofy-x/axern/control/controld/internal/kernel/allocation"
 	runkernel "github.com/cofy-x/axern/control/controld/internal/kernel/run"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
+	"github.com/cofy-x/axern/sdk/go/runstate"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
 )
@@ -164,7 +165,7 @@ func (r *reconciler) reconcileStart(ctx context.Context, item allocationkernel.R
 		}
 		return err
 	}
-	if start == nil || start.Run == nil || start.Environment == nil || start.Allocation == nil || runkernel.IsTerminal(start.Run.GetStatus()) {
+	if start == nil || start.Run == nil || start.Environment == nil || start.Allocation == nil || runstate.IsTerminal(start.Run.GetStatus()) {
 		return r.store.CompleteAllocationStart(ctx, item.AllocationID, item.ClaimOwner, nil, r.now().UTC())
 	}
 	conditions, err := r.lifecycle.CreateAllocation(ctx, start.Allocation.NodeTarget, start.Run, start.Environment, start.Allocation.NodeID, start.Allocation.CapabilityRequirements, start.Allocation.Workspace)

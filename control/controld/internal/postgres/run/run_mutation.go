@@ -8,12 +8,12 @@ import (
 	"time"
 
 	allocationkernel "github.com/cofy-x/axern/control/controld/internal/kernel/allocation"
-	runkernel "github.com/cofy-x/axern/control/controld/internal/kernel/run"
 	pgallocation "github.com/cofy-x/axern/control/controld/internal/postgres/allocation"
 	pgtunnel "github.com/cofy-x/axern/control/controld/internal/postgres/tunnel"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
 	tunnelv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
+	"github.com/cofy-x/axern/sdk/go/runstate"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -48,8 +48,8 @@ func (s *Store) MarkAllocationCreateFailed(ctx context.Context, allocationID, cl
 			UPDATE runs
 			SET status = $2, diagnostic_code = $3, message = $4, version = version + 1, updated_at = $5
 			WHERE run_id = (SELECT run_id FROM allocations WHERE allocation_id = $1)
-			  AND status NOT IN ($6, $7, $8)
-		`, allocationID, runv1.RunStatus_RUN_STATUS_FAILED.String(), commonv1.WorkloadDiagnosticCode_WORKLOAD_DIAGNOSTIC_CODE_RUNTIME_START_ERROR.String(), message, now.UTC(), runv1.RunStatus_RUN_STATUS_SUCCEEDED.String(), runv1.RunStatus_RUN_STATUS_FAILED.String(), runv1.RunStatus_RUN_STATUS_CANCELLED.String()); err != nil {
+			  AND status <> ALL($6::text[])
+		`, allocationID, runv1.RunStatus_RUN_STATUS_FAILED.String(), commonv1.WorkloadDiagnosticCode_WORKLOAD_DIAGNOSTIC_CODE_RUNTIME_START_ERROR.String(), message, now.UTC(), runstate.TerminalNames()); err != nil {
 			return fmt.Errorf("mark run failed: %w", err)
 		}
 		if err := deleteAllocationRunSecretReferences(ctx, tx, allocationID); err != nil {
@@ -86,7 +86,7 @@ func (s *Store) CancelRun(ctx context.Context, runID string, now time.Time) (*ru
 			}
 			return err
 		}
-		if !runkernel.IsTerminal(run.GetStatus()) {
+		if !runstate.IsTerminal(run.GetStatus()) {
 			if _, err := tx.Exec(ctx, `
 				UPDATE runs
 				SET status = $2, version = version + 1, updated_at = $3

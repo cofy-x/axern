@@ -3,7 +3,9 @@ package runtime
 import (
 	"context"
 	"fmt"
+
 	apipb "github.com/cofy-x/axern/runtime/axnoded/internal/apipb/v1"
+	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/internal/containerid"
 	runtimeoci "github.com/cofy-x/axern/runtime/axnoded/internal/runtime/oci"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/sandboxd/wire"
 )
@@ -14,7 +16,7 @@ func (r *RunscServiceHandler) verifyManagedProcessPolicy(ctx context.Context, id
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !validPersistentContainerID(id) || id == ".." {
+	if !containerid.Valid(id) {
 		return fmt.Errorf("process security requires an exact allocation identity")
 	}
 	if durable.GetProcessSecurityProfile() != wire.ProcessSecurityProfile {

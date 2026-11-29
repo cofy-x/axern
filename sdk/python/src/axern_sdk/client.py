@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import time
 import hashlib
 from collections.abc import Generator, Iterable
@@ -17,11 +16,12 @@ from axern.control.run.v1 import run_pb2, run_pb2_grpc
 from axern.control.workspace.v1 import workspace_pb2, workspace_pb2_grpc
 from axern.node.sandbox.v1 import node_pb2, node_pb2_grpc
 from axern.control.tunnel.v1 import tunnel_pb2, tunnel_pb2_grpc
+from axern_sdk._internal.run_state import rootfs_snapshot_result, run_is_terminal
 from axern_sdk._internal.channel import control_channel
 from axern_sdk._internal.errors import sandbox_rpc_error
 from axern_sdk._internal.resources import ResourceQuantity
 from axern_sdk._internal.specs import environment_spec, execution_projections, run_request
-from axern_sdk.context import load_context
+from axern_sdk.context import _context_channel_options, _env_connection, load_context
 from axern_sdk.errors import SandboxLifecycleError, SandboxTimeoutError
 from axern_sdk.network_policy import NetworkPolicy
 from axern_sdk.models import (
@@ -66,14 +66,6 @@ def _write_all(destination: BinaryIO, data: bytes) -> None:
 
 def _is_transient_stream_code(code: grpc.StatusCode) -> bool:
     return code in {grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED}
-
-
-def _run_is_terminal(run: run_pb2.Run) -> bool:
-    return run.status in {
-        run_pb2.RUN_STATUS_SUCCEEDED,
-        run_pb2.RUN_STATUS_FAILED,
-        run_pb2.RUN_STATUS_CANCELLED,
-    }
 
 
 def _sealed_output(value: node_pb2.SealedOutput) -> SealedOutput:
@@ -149,32 +141,19 @@ class AxernClient:
     ) -> "AxernClient":
         """Create a control-plane client from Axern SDK environment variables."""
 
-        return cls(
-            target or os.getenv("AXERN_ENDPOINT", DEFAULT_ENDPOINT),
-            channel=channel,
-            tls_ca_cert=tls_ca_cert or os.getenv("AXERN_TLS_CA_CERT") or None,
-            tls_cert=tls_cert or os.getenv("AXERN_TLS_CERT") or None,
-            tls_key=tls_key or os.getenv("AXERN_TLS_KEY") or None,
-            tls_server_name=tls_server_name
-            or os.getenv("AXERN_TLS_SERVER_NAME")
-            or None,
-            proxy_mode=proxy_mode or os.getenv("AXERN_PROXY_MODE", "env"),
+        endpoint, options = _env_connection(
+            target, DEFAULT_ENDPOINT, tls_ca_cert=tls_ca_cert, tls_cert=tls_cert,
+            tls_key=tls_key, tls_server_name=tls_server_name, proxy_mode=proxy_mode,
         )
+        return cls(endpoint, channel=channel, **options)
+
 
     @classmethod
     def from_context(
         cls, path: str, name: str = "", *, channel: grpc.Channel | None = None
     ) -> "AxernClient":
         context = load_context(path, name)
-        return cls(
-            context.endpoint,
-            channel=channel,
-            tls_ca_cert=context.tls.ca_cert,
-            tls_cert=context.tls.cert,
-            tls_key=context.tls.key,
-            tls_server_name=context.tls.server_name,
-            proxy_mode=context.proxy_mode,
-        )
+        return cls(context.endpoint, channel=channel, **_context_channel_options(context))
 
     def close(self) -> None:
         if self._owns_channel:
@@ -444,27 +423,13 @@ class AxernClient:
         deadline = None if timeout is None else time.monotonic() + timeout
         run = self.get_run(run_id, timeout=timeout)
 
-        def result(current: run_pb2.Run) -> run_pb2.RootfsSnapshotResult | None:
-            if not current.HasField("rootfs_snapshot"):
-                raise SandboxLifecycleError(
-                    f"run {run_id} did not request a rootfs snapshot"
-                )
-            if current.rootfs_snapshot.status == run_pb2.ROOTFS_SNAPSHOT_STATUS_READY:
-                return current.rootfs_snapshot
-            if current.rootfs_snapshot.status == run_pb2.ROOTFS_SNAPSHOT_STATUS_FAILED:
-                raise SandboxLifecycleError(
-                    f"run {run_id} rootfs snapshot failed: "
-                    f"{current.rootfs_snapshot.message}"
-                )
-            return None
-
-        if snapshot := result(run):
+        if snapshot := rootfs_snapshot_result(run_id, run):
             return snapshot
         remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
         for updated in self.watch_run(
             run_id, after_version=run.version, timeout=remaining
         ):
-            if snapshot := result(updated):
+            if snapshot := rootfs_snapshot_result(run_id, updated):
                 return snapshot
         raise SandboxLifecycleError(
             f"run {run_id} watch ended before the rootfs snapshot was finalized"
@@ -538,13 +503,13 @@ class AxernClient:
     def wait_run(self, run_id: str, *, timeout: float | None = None) -> run_pb2.Run:
         deadline = None if timeout is None else time.monotonic() + timeout
         run = self.get_run(run_id, timeout=timeout)
-        if _run_is_terminal(run):
+        if run_is_terminal(run):
             return run
         remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
         for updated in self.watch_run(
             run_id, after_version=run.version, timeout=remaining
         ):
-            if _run_is_terminal(updated):
+            if run_is_terminal(updated):
                 return updated
         raise SandboxLifecycleError(f"run {run_id} watch ended before a terminal state")
 

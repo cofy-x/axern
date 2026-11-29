@@ -15,6 +15,7 @@ import (
 
 	"github.com/cofy-x/axern/runtime/axnoded/internal/hostlinux"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/observability/metrics"
+	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/internal/containerid"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/internal/durablefile"
 	"golang.org/x/sys/unix"
 )
@@ -87,7 +88,7 @@ func (m *writableCapacityManager) load() error {
 			return fmt.Errorf("decode writable charge %s: trailing JSON", entry.Name())
 		}
 		expectedName := charge.ContainerID + ".json"
-		if !validPersistentContainerID(charge.ContainerID) || entry.Name() != expectedName || charge.RequestBytes <= 0 || charge.LimitBytes < charge.RequestBytes {
+		if !containerid.Valid(charge.ContainerID) || entry.Name() != expectedName || charge.RequestBytes <= 0 || charge.LimitBytes < charge.RequestBytes {
 			return fmt.Errorf("invalid writable charge %s", entry.Name())
 		}
 		if _, exists := m.charges[charge.ContainerID]; exists {
@@ -102,7 +103,7 @@ func (m *writableCapacityManager) Charge(containerID, runtimeName string, reques
 	if m == nil || requestBytes == 0 {
 		return nil
 	}
-	if !validPersistentContainerID(containerID) {
+	if !containerid.Valid(containerID) {
 		return fmt.Errorf("invalid container ID for writable charge %q", containerID)
 	}
 	if requestBytes <= 0 || limitBytes < requestBytes {
@@ -173,7 +174,7 @@ func (m *writableCapacityManager) Release(containerID string) error {
 	if m == nil || containerID == "" {
 		return nil
 	}
-	if !validPersistentContainerID(containerID) {
+	if !containerid.Valid(containerID) {
 		return fmt.Errorf("invalid container ID for writable charge %q", containerID)
 	}
 	m.mu.Lock()
@@ -193,22 +194,6 @@ func (m *writableCapacityManager) Release(containerID string) error {
 	}
 	metrics.RecordEphemeralStorageOperation("runsc", "release", "success")
 	return nil
-}
-
-func validPersistentContainerID(value string) bool {
-	if value == "" || value == "." || filepath.Base(value) != value {
-		return false
-	}
-	for _, character := range value {
-		if character >= 'a' && character <= 'z' ||
-			character >= 'A' && character <= 'Z' ||
-			character >= '0' && character <= '9' ||
-			character == '.' || character == '_' || character == '-' || character == '+' {
-			continue
-		}
-		return false
-	}
-	return true
 }
 
 func writeJSONAtomic(dir, name string, value any) error {

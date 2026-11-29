@@ -170,7 +170,7 @@ func AggregateReports(reports []Report) (Report, error) {
 		NATBackend:  base.NATBackend,
 		StartedAt:   earliestStartedAt(reports),
 		CompletedAt: latestCompletedAt(reports),
-		Startup:     aggregateStartupSummaries(startupSummaries(reports)),
+		Startup:     aggregateStartupSummaries(sampleValues(reports, func(report Report) *StartupSummary { return report.Startup })),
 	}
 
 	for _, basePath := range base.Paths {
@@ -190,30 +190,30 @@ func AggregateReports(reports []Report) (Report, error) {
 func aggregatePathSamples(samples []PathBenchmark) PathBenchmark {
 	base := samples[0]
 	out := base
-	out.Datapath = mostCommonString(pathDatapaths(samples))
-	out.Mode = mostCommonString(pathModes(samples))
-	out.HostCPUPercent = medianFloat64(pathHostCPUs(samples))
+	out.Datapath = mostCommonString(sampleValues(samples, func(sample PathBenchmark) string { return sample.Datapath }))
+	out.Mode = mostCommonString(sampleValues(samples, func(sample PathBenchmark) string { return sample.Mode }))
+	out.HostCPUPercent = medianField(samples, func(sample PathBenchmark) float64 { return sample.HostCPUPercent })
 	out.ObservedAt = latestObservedAt(samples)
-	out.Summary = aggregateWorkloadSummaries(pathSummaries(samples))
-	out.Profile = aggregateNATProfile(pathProfiles(samples))
-	out.ClientBefore = aggregateClientResourceSnapshots(pathClientBefore(samples))
-	out.ClientAfter = aggregateClientResourceSnapshots(pathClientAfter(samples))
-	out.ClientPeak = aggregateClientResourceSnapshots(pathClientPeaks(samples))
-	out.ClientDelta = aggregateClientResourceDeltas(pathClientDeltas(samples))
-	out.ClientPeakDelta = aggregateClientResourceDeltas(pathClientPeakDeltas(samples))
-	out.ClientSamples = medianUint64(pathClientSamples(samples))
-	out.KernelBefore = aggregateKernelStats(pathKernelBefore(samples))
-	out.KernelAfter = aggregateKernelStats(pathKernelAfter(samples))
-	out.KernelDelta = aggregateKernelStats(pathKernelDelta(samples))
-	out.SNATMapBefore = aggregateSNATMapStats(pathSNATMapBefore(samples))
-	out.SNATMapAfter = aggregateSNATMapStats(pathSNATMapAfter(samples))
-	out.SNATMapDelta = aggregateSNATMapStats(pathSNATMapDelta(samples))
-	out.SNATMapPeak = aggregateSNATMapStats(pathSNATMapPeak(samples))
-	out.SNATMapPeakDelta = aggregateSNATMapStats(pathSNATMapPeakDelta(samples))
-	out.SNATMapSamples = medianUint64(pathSNATMapSamples(samples))
-	out.SNATMapPostGC = aggregateSNATMapStats(pathSNATMapPostGC(samples))
-	out.SNATMapGCReleased = aggregateSNATMapStats(pathSNATMapGCReleased(samples))
-	out.Attachment = aggregateAttachment(pathAttachments(samples))
+	out.Summary = aggregateWorkloadSummaries(sampleValues(samples, func(sample PathBenchmark) WorkloadSummary { return sample.Summary }))
+	out.Profile = aggregateNATProfile(sampleValues(samples, func(sample PathBenchmark) NATProfile { return sample.Profile }))
+	out.ClientBefore = aggregateClientResourceSnapshots(sampleValues(samples, func(sample PathBenchmark) ClientResourceSnapshot { return sample.ClientBefore }))
+	out.ClientAfter = aggregateClientResourceSnapshots(sampleValues(samples, func(sample PathBenchmark) ClientResourceSnapshot { return sample.ClientAfter }))
+	out.ClientPeak = aggregateClientResourceSnapshots(sampleValues(samples, func(sample PathBenchmark) ClientResourceSnapshot { return sample.ClientPeak }))
+	out.ClientDelta = aggregateClientResourceDeltas(sampleValues(samples, func(sample PathBenchmark) ClientResourceDelta { return sample.ClientDelta }))
+	out.ClientPeakDelta = aggregateClientResourceDeltas(sampleValues(samples, func(sample PathBenchmark) ClientResourceDelta { return sample.ClientPeakDelta }))
+	out.ClientSamples = medianField(samples, func(sample PathBenchmark) uint64 { return sample.ClientSamples })
+	out.KernelBefore = aggregateKernelStats(sampleValues(samples, func(sample PathBenchmark) bpfnet.KernelStats { return sample.KernelBefore }))
+	out.KernelAfter = aggregateKernelStats(sampleValues(samples, func(sample PathBenchmark) bpfnet.KernelStats { return sample.KernelAfter }))
+	out.KernelDelta = aggregateKernelStats(sampleValues(samples, func(sample PathBenchmark) bpfnet.KernelStats { return sample.KernelDelta }))
+	out.SNATMapBefore = aggregateSNATMapStats(sampleValues(samples, func(sample PathBenchmark) bpfnet.SNATMapStats { return sample.SNATMapBefore }))
+	out.SNATMapAfter = aggregateSNATMapStats(sampleValues(samples, func(sample PathBenchmark) bpfnet.SNATMapStats { return sample.SNATMapAfter }))
+	out.SNATMapDelta = aggregateSNATMapStats(sampleValues(samples, func(sample PathBenchmark) bpfnet.SNATMapStats { return sample.SNATMapDelta }))
+	out.SNATMapPeak = aggregateSNATMapStats(sampleValues(samples, func(sample PathBenchmark) bpfnet.SNATMapStats { return sample.SNATMapPeak }))
+	out.SNATMapPeakDelta = aggregateSNATMapStats(sampleValues(samples, func(sample PathBenchmark) bpfnet.SNATMapStats { return sample.SNATMapPeakDelta }))
+	out.SNATMapSamples = medianField(samples, func(sample PathBenchmark) uint64 { return sample.SNATMapSamples })
+	out.SNATMapPostGC = aggregateSNATMapStats(sampleValues(samples, func(sample PathBenchmark) bpfnet.SNATMapStats { return sample.SNATMapPostGC }))
+	out.SNATMapGCReleased = aggregateSNATMapStats(sampleValues(samples, func(sample PathBenchmark) bpfnet.SNATMapStats { return sample.SNATMapGCReleased }))
+	out.Attachment = aggregateAttachment(sampleValues(samples, func(sample PathBenchmark) bpfnet.AttachmentReadiness { return sample.Attachment }))
 	if len(samples) > 1 {
 		out.Notes = appendUniqueStrings(out.Notes, fmt.Sprintf("aggregated across %d runs using median per path metric", len(samples)))
 	}
@@ -222,111 +222,115 @@ func aggregatePathSamples(samples []PathBenchmark) PathBenchmark {
 
 func aggregateWorkloadSummaries(samples []WorkloadSummary) WorkloadSummary {
 	base := samples[0]
-	failures := int(medianUint64(summaryFailures(samples)))
+	failures := int(medianField(samples, func(sample WorkloadSummary) uint64 { return uint64(sample.Failures) }))
 	firstError := ""
 	if failures > 0 {
-		firstError = firstNonEmpty(summaryFirstErrors(samples))
+		firstError = firstNonEmpty(sampleValues(samples, func(sample WorkloadSummary) string { return sample.FirstError }))
 	}
 	return WorkloadSummary{
 		Requests:        base.Requests,
 		Concurrency:     base.Concurrency,
-		Successes:       int(medianUint64(summarySuccesses(samples))),
+		Successes:       int(medianField(samples, func(sample WorkloadSummary) uint64 { return uint64(sample.Successes) })),
 		Failures:        failures,
 		FirstError:      firstError,
-		DurationSeconds: medianFloat64(summaryDurations(samples)),
-		ThroughputRPS:   medianFloat64(summaryThroughputs(samples)),
+		DurationSeconds: medianField(samples, func(sample WorkloadSummary) float64 { return sample.DurationSeconds }),
+		ThroughputRPS:   medianField(samples, func(sample WorkloadSummary) float64 { return sample.ThroughputRPS }),
 		Latency: LatencySummary{
-			P50Ms: medianFloat64(summaryP50s(samples)),
-			P95Ms: medianFloat64(summaryP95s(samples)),
-			P99Ms: medianFloat64(summaryP99s(samples)),
+			P50Ms: medianField(samples, func(sample WorkloadSummary) float64 { return sample.Latency.P50Ms }),
+			P95Ms: medianField(samples, func(sample WorkloadSummary) float64 { return sample.Latency.P95Ms }),
+			P99Ms: medianField(samples, func(sample WorkloadSummary) float64 { return sample.Latency.P99Ms }),
 		},
 	}
 }
 
 func aggregateKernelStats(samples []bpfnet.KernelStats) bpfnet.KernelStats {
 	return bpfnet.KernelStats{
-		AttachSuccesses:                    medianUint64(kernelAttachSuccesses(samples)),
-		SNATHits:                           medianUint64(kernelSNATHits(samples)),
-		SNATRevHits:                        medianUint64(kernelSNATRevHits(samples)),
-		SNATFwdHits:                        medianUint64(kernelSNATFwdHits(samples)),
-		SNATUDPSamePortHits:                medianUint64(kernelSNATUDPSamePortHits(samples)),
-		SNATUDPPortRewriteHits:             medianUint64(kernelSNATUDPPortRewriteHits(samples)),
-		SNATUDPChecksumHits:                medianUint64(kernelSNATUDPChecksumHits(samples)),
-		SNATMappingsProgrammed:             medianUint64(kernelSNATMappingsProgrammed(samples)),
-		SNATAllocCollisions:                medianUint64(kernelSNATAllocCollisions(samples)),
-		SNATFallbackHits:                   medianUint64(kernelSNATFallbackHits(samples)),
-		SNATAllocExhausted:                 medianUint64(kernelSNATAllocExhausted(samples)),
-		SNATTCPNonSynMisses:                medianUint64(kernelSNATTCPNonSynMisses(samples)),
-		SNATTCPNonSynMissFINs:              medianUint64(kernelSNATTCPNonSynMissFINs(samples)),
-		SNATTCPNonSynMissRSTs:              medianUint64(kernelSNATTCPNonSynMissRSTs(samples)),
-		SNATTCPNonSynMissACKs:              medianUint64(kernelSNATTCPNonSynMissACKs(samples)),
-		SNATTCPNonSynMissOther:             medianUint64(kernelSNATTCPNonSynMissOther(samples)),
-		SNATFullCloseReclaims:              medianUint64(kernelSNATFullCloseReclaims(samples)),
-		SNATFullCloseMarks:                 medianUint64(kernelSNATFullCloseMarks(samples)),
-		SNATTCPFullCloseDeletes:            medianUint64(kernelSNATTCPFullCloseDeletes(samples)),
-		SNATTCPFullCloseDeletesFwd:         medianUint64(kernelSNATTCPFullCloseDeletesFwd(samples)),
-		SNATTCPFullCloseDeletesRev:         medianUint64(kernelSNATTCPFullCloseDeletesRev(samples)),
-		SNATTCPNonSynMissFwdLookups:        medianUint64(kernelSNATTCPNonSynMissFwdLookups(samples)),
-		SNATTCPNonSynMissFwdHostMismatches: medianUint64(kernelSNATTCPNonSynMissFwdHostMismatches(samples)),
-		SNATTCPReverseMisses:               medianUint64(kernelSNATTCPReverseMisses(samples)),
-		SNATTCPReverseMissSynACKs:          medianUint64(kernelSNATTCPReverseMissSynACKs(samples)),
-		SNATTCPReverseMissFINs:             medianUint64(kernelSNATTCPReverseMissFINs(samples)),
-		SNATTCPReverseMissRSTs:             medianUint64(kernelSNATTCPReverseMissRSTs(samples)),
-		SNATTCPReverseMissACKs:             medianUint64(kernelSNATTCPReverseMissACKs(samples)),
-		SNATTCPReverseMissOther:            medianUint64(kernelSNATTCPReverseMissOther(samples)),
-		NativeRouteSkips:                   medianUint64(kernelNativeRouteSkips(samples)),
-		AttachErrors:                       medianUint64(kernelAttachErrors(samples)),
+		AttachSuccesses:                    medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.AttachSuccesses }),
+		SNATHits:                           medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATHits }),
+		SNATRevHits:                        medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATRevHits }),
+		SNATFwdHits:                        medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATFwdHits }),
+		SNATUDPSamePortHits:                medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATUDPSamePortHits }),
+		SNATUDPPortRewriteHits:             medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATUDPPortRewriteHits }),
+		SNATUDPChecksumHits:                medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATUDPChecksumHits }),
+		SNATMappingsProgrammed:             medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATMappingsProgrammed }),
+		SNATAllocCollisions:                medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATAllocCollisions }),
+		SNATFallbackHits:                   medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATFallbackHits }),
+		SNATAllocExhausted:                 medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATAllocExhausted }),
+		SNATTCPNonSynMisses:                medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATTCPNonSynMisses }),
+		SNATTCPNonSynMissFINs:              medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATTCPNonSynMissFINs }),
+		SNATTCPNonSynMissRSTs:              medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATTCPNonSynMissRSTs }),
+		SNATTCPNonSynMissACKs:              medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATTCPNonSynMissACKs }),
+		SNATTCPNonSynMissOther:             medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATTCPNonSynMissOther }),
+		SNATFullCloseReclaims:              medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATFullCloseReclaims }),
+		SNATFullCloseMarks:                 medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATFullCloseMarks }),
+		SNATTCPFullCloseDeletes:            medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATTCPFullCloseDeletes }),
+		SNATTCPFullCloseDeletesFwd:         medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATTCPFullCloseDeletesFwd }),
+		SNATTCPFullCloseDeletesRev:         medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATTCPFullCloseDeletesRev }),
+		SNATTCPNonSynMissFwdLookups:        medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATTCPNonSynMissFwdLookups }),
+		SNATTCPNonSynMissFwdHostMismatches: medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATTCPNonSynMissFwdHostMismatches }),
+		SNATTCPReverseMisses:               medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATTCPReverseMisses }),
+		SNATTCPReverseMissSynACKs:          medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATTCPReverseMissSynACKs }),
+		SNATTCPReverseMissFINs:             medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATTCPReverseMissFINs }),
+		SNATTCPReverseMissRSTs:             medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATTCPReverseMissRSTs }),
+		SNATTCPReverseMissACKs:             medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATTCPReverseMissACKs }),
+		SNATTCPReverseMissOther:            medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.SNATTCPReverseMissOther }),
+		NativeRouteSkips:                   medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.NativeRouteSkips }),
+		AttachErrors:                       medianField(samples, func(sample bpfnet.KernelStats) uint64 { return sample.AttachErrors }),
 	}
 }
 
 func aggregateSNATMapStats(samples []bpfnet.SNATMapStats) bpfnet.SNATMapStats {
 	return bpfnet.SNATMapStats{
-		FwdEntries:             medianUint64(snatMapFwdEntries(samples)),
-		FwdTCPEntries:          medianUint64(snatMapFwdTCPEntries(samples)),
-		FwdUDPEntries:          medianUint64(snatMapFwdUDPEntries(samples)),
-		FwdICMPEntries:         medianUint64(snatMapFwdICMPEntries(samples)),
-		FwdActiveEntries:       medianUint64(snatMapFwdActiveEntries(samples)),
-		FwdClosingEntries:      medianUint64(snatMapFwdClosingEntries(samples)),
-		FwdOrigClosingEntries:  medianUint64(snatMapFwdOrigClosingEntries(samples)),
-		FwdReplyClosingEntries: medianUint64(snatMapFwdReplyClosingEntries(samples)),
-		FwdFullClosingEntries:  medianUint64(snatMapFwdFullClosingEntries(samples)),
-		RevEntries:             medianUint64(snatMapRevEntries(samples)),
-		RevTCPEntries:          medianUint64(snatMapRevTCPEntries(samples)),
-		RevUDPEntries:          medianUint64(snatMapRevUDPEntries(samples)),
-		RevICMPEntries:         medianUint64(snatMapRevICMPEntries(samples)),
-		RevActiveEntries:       medianUint64(snatMapRevActiveEntries(samples)),
-		RevClosingEntries:      medianUint64(snatMapRevClosingEntries(samples)),
-		RevOrigClosingEntries:  medianUint64(snatMapRevOrigClosingEntries(samples)),
-		RevReplyClosingEntries: medianUint64(snatMapRevReplyClosingEntries(samples)),
-		RevFullClosingEntries:  medianUint64(snatMapRevFullClosingEntries(samples)),
-		RevReverseEntries:      medianUint64(snatMapRevReverseEntries(samples)),
-		RevAliasEntries:        medianUint64(snatMapRevAliasEntries(samples)),
-		TranslatedPortsUsed:    medianUint64(snatMapTranslatedPortsUsed(samples)),
-		UDPTranslatedPortsUsed: medianUint64(snatMapUDPTranslatedPortsUsed(samples)),
+		FwdEntries:             medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.FwdEntries }),
+		FwdTCPEntries:          medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.FwdTCPEntries }),
+		FwdUDPEntries:          medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.FwdUDPEntries }),
+		FwdICMPEntries:         medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.FwdICMPEntries }),
+		FwdActiveEntries:       medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.FwdActiveEntries }),
+		FwdClosingEntries:      medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.FwdClosingEntries }),
+		FwdOrigClosingEntries:  medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.FwdOrigClosingEntries }),
+		FwdReplyClosingEntries: medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.FwdReplyClosingEntries }),
+		FwdFullClosingEntries:  medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.FwdFullClosingEntries }),
+		RevEntries:             medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.RevEntries }),
+		RevTCPEntries:          medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.RevTCPEntries }),
+		RevUDPEntries:          medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.RevUDPEntries }),
+		RevICMPEntries:         medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.RevICMPEntries }),
+		RevActiveEntries:       medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.RevActiveEntries }),
+		RevClosingEntries:      medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.RevClosingEntries }),
+		RevOrigClosingEntries:  medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.RevOrigClosingEntries }),
+		RevReplyClosingEntries: medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.RevReplyClosingEntries }),
+		RevFullClosingEntries:  medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.RevFullClosingEntries }),
+		RevReverseEntries:      medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.RevReverseEntries }),
+		RevAliasEntries:        medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.RevAliasEntries }),
+		TranslatedPortsUsed:    medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.TranslatedPortsUsed }),
+		UDPTranslatedPortsUsed: medianField(samples, func(sample bpfnet.SNATMapStats) uint64 { return sample.UDPTranslatedPortsUsed }),
 	}
 }
 
 func aggregateNATProfile(samples []NATProfile) NATProfile {
 	return NATProfile{
-		SNATMappingsPerSuccess:  medianFloat64(profileMappingsPerSuccess(samples)),
-		SNATForwardReuseRatio:   medianFloat64(profileForwardReuseRatios(samples)),
-		SNATReverseHitRatio:     medianFloat64(profileReverseHitRatios(samples)),
-		SNATFallbackRatio:       medianFloat64(profileFallbackRatios(samples)),
-		SNATAllocExhaustedRatio: medianFloat64(profileAllocExhaustedRatios(samples)),
-		SNATTCPNonSynMissRatio:  medianFloat64(profileTCPNonSynMissRatios(samples)),
-		SNATUDPSamePortRatio:    medianFloat64(profileUDPSamePortRatios(samples)),
-		SNATUDPPortRewriteRatio: medianFloat64(profileUDPPortRewriteRatios(samples)),
-		SNATUDPChecksumRatio:    medianFloat64(profileUDPChecksumRatios(samples)),
+		SNATMappingsPerSuccess:  medianField(samples, func(sample NATProfile) float64 { return sample.SNATMappingsPerSuccess }),
+		SNATForwardReuseRatio:   medianField(samples, func(sample NATProfile) float64 { return sample.SNATForwardReuseRatio }),
+		SNATReverseHitRatio:     medianField(samples, func(sample NATProfile) float64 { return sample.SNATReverseHitRatio }),
+		SNATFallbackRatio:       medianField(samples, func(sample NATProfile) float64 { return sample.SNATFallbackRatio }),
+		SNATAllocExhaustedRatio: medianField(samples, func(sample NATProfile) float64 { return sample.SNATAllocExhaustedRatio }),
+		SNATTCPNonSynMissRatio:  medianField(samples, func(sample NATProfile) float64 { return sample.SNATTCPNonSynMissRatio }),
+		SNATUDPSamePortRatio:    medianField(samples, func(sample NATProfile) float64 { return sample.SNATUDPSamePortRatio }),
+		SNATUDPPortRewriteRatio: medianField(samples, func(sample NATProfile) float64 { return sample.SNATUDPPortRewriteRatio }),
+		SNATUDPChecksumRatio:    medianField(samples, func(sample NATProfile) float64 { return sample.SNATUDPChecksumRatio }),
 	}
 }
 
 func aggregateAttachment(samples []bpfnet.AttachmentReadiness) bpfnet.AttachmentReadiness {
+	var devices []string
+	for _, sample := range samples {
+		devices = append(devices, sample.UplinkDevices...)
+	}
 	return bpfnet.AttachmentReadiness{
-		UplinkDevices:       appendUniqueStrings(nil, attachmentUplinkDevices(samples)...),
-		IngressTCAttached:   allTrue(attachmentIngressReady(samples)),
-		EgressTCAttached:    allTrue(attachmentEgressReady(samples)),
-		PinnedMapsReady:     allTrue(attachmentPinnedMapsReady(samples)),
-		PinnedProgramsReady: allTrue(attachmentPinnedProgramsReady(samples)),
+		UplinkDevices:       appendUniqueStrings(nil, devices...),
+		IngressTCAttached:   allTrue(sampleValues(samples, func(sample bpfnet.AttachmentReadiness) bool { return sample.IngressTCAttached })),
+		EgressTCAttached:    allTrue(sampleValues(samples, func(sample bpfnet.AttachmentReadiness) bool { return sample.EgressTCAttached })),
+		PinnedMapsReady:     allTrue(sampleValues(samples, func(sample bpfnet.AttachmentReadiness) bool { return sample.PinnedMapsReady })),
+		PinnedProgramsReady: allTrue(sampleValues(samples, func(sample bpfnet.AttachmentReadiness) bool { return sample.PinnedProgramsReady })),
 	}
 }
 
@@ -474,12 +478,4 @@ func latestObservedAt(samples []PathBenchmark) time.Time {
 		}
 	}
 	return latest
-}
-
-func startupSummaries(reports []Report) []*StartupSummary {
-	out := make([]*StartupSummary, 0, len(reports))
-	for _, report := range reports {
-		out = append(out, report.Startup)
-	}
-	return out
 }

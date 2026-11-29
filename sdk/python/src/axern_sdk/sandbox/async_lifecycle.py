@@ -7,6 +7,7 @@ import asyncio
 import grpc
 
 from axern.control.run.v1 import run_pb2
+from axern_sdk._internal.run_state import run_is_terminal
 from axern_sdk.async_client import AsyncAxernClient
 from axern_sdk.errors import SandboxTimeoutError
 
@@ -27,7 +28,7 @@ async def wait_running_run(
                 last_run = run
                 if run.status == run_pb2.RUN_STATUS_RUNNING and run.allocation_id:
                     return run
-                if run.status in {run_pb2.RUN_STATUS_SUCCEEDED, run_pb2.RUN_STATUS_FAILED, run_pb2.RUN_STATUS_CANCELLED}:
+                if run_is_terminal(run):
                     raise RuntimeError(
                         f"run {run_id} became {run_pb2.RunStatus.Name(run.status)} "
                         f"before its sandbox allocation was running: {run.message}"

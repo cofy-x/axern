@@ -10,6 +10,7 @@ import (
 	apipb "github.com/cofy-x/axern/runtime/axnoded/internal/apipb/v1"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/hostlinux"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/contract"
+	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/internal/containerid"
 )
 
 var (
@@ -47,7 +48,7 @@ func (r *RunscServiceHandler) VerifyAllocationTaskLimits(ctx context.Context, co
 }
 
 func (r *RunscServiceHandler) validateTaskEnforcementManifest(ctx context.Context, containerID string, durable *apipb.AllocationEnforcementManifest) error {
-	if !validPersistentContainerID(containerID) || containerID == ".." {
+	if !containerid.Valid(containerID) {
 		return fmt.Errorf("task enforcement requires an exact allocation identity")
 	}
 	if err := contract.ValidateEnforcementManifest(durable, ""); err != nil {

@@ -15,7 +15,6 @@ import (
 	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 	tunnelv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -47,8 +46,8 @@ func (s *Store) AdmitNode(ctx context.Context, req adminkernel.AdmitNodeRequest)
 	if command.RowsAffected() == 0 {
 		return nil, grpcstatus.Error(codes.AlreadyExists, "node identity already exists")
 	}
-	if err := insertAdminAuditEvent(ctx, tx, adminAuditEvent{
-		EventID: "admaudit-" + uuid.NewString(), Operation: adminkernel.AuditOperationAdmitNode,
+	if err := insertAdminAuditEvent(ctx, tx, adminkernel.AuditEvent{
+		Operation:  adminkernel.AuditOperationAdmitNode,
 		TargetType: adminkernel.AuditTargetNode, TargetID: req.NodeID,
 		OperatorReason: req.OperatorReason, CreatedAt: req.Now,
 	}); err != nil {
@@ -100,8 +99,8 @@ func (s *Store) BootstrapNode(ctx context.Context, req adminkernel.AdmitNodeRequ
 		}
 		return tx.Commit(ctx)
 	}
-	if err := insertAdminAuditEvent(ctx, tx, adminAuditEvent{
-		EventID: "admaudit-" + uuid.NewString(), Operation: adminkernel.AuditOperationAdmitNode,
+	if err := insertAdminAuditEvent(ctx, tx, adminkernel.AuditEvent{
+		Operation:  adminkernel.AuditOperationAdmitNode,
 		TargetType: adminkernel.AuditTargetNode, TargetID: req.NodeID,
 		OperatorReason: req.OperatorReason, CreatedAt: req.Now,
 	}); err != nil {
@@ -176,8 +175,7 @@ func (s *Store) RetireNode(ctx context.Context, req adminkernel.RetireNodeReques
 	`, req.NodeID, req.Now, req.OperatorReason); err != nil {
 		return nil, fmt.Errorf("retire node: %w", err)
 	}
-	if err := insertAdminAuditEvent(ctx, tx, adminAuditEvent{
-		EventID:        "admaudit-" + uuid.NewString(),
+	if err := insertAdminAuditEvent(ctx, tx, adminkernel.AuditEvent{
 		Operation:      adminkernel.AuditOperationRetireNode,
 		TargetType:     adminkernel.AuditTargetNode,
 		TargetID:       req.NodeID,
@@ -284,8 +282,8 @@ func (s *Store) RevokeNode(ctx context.Context, req adminkernel.RevokeNodeReques
 		if _, err := tx.Exec(ctx, "UPDATE nodes SET lifecycle_status = 'revoked' WHERE node_id = $1", req.NodeID); err != nil {
 			return nil, err
 		}
-		if err := insertAdminAuditEvent(ctx, tx, adminAuditEvent{
-			EventID: "admaudit-" + uuid.NewString(), Operation: adminkernel.AuditOperationRevokeNode,
+		if err := insertAdminAuditEvent(ctx, tx, adminkernel.AuditEvent{
+			Operation:  adminkernel.AuditOperationRevokeNode,
 			TargetType: adminkernel.AuditTargetNode, TargetID: req.NodeID,
 			OperatorReason: req.OperatorReason, CreatedAt: req.Now,
 		}); err != nil {

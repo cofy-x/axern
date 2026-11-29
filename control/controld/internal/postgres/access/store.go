@@ -8,7 +8,9 @@ import (
 	"time"
 
 	accesskernel "github.com/cofy-x/axern/control/controld/internal/kernel/access"
+	adminkernel "github.com/cofy-x/axern/control/controld/internal/kernel/admin"
 	"github.com/cofy-x/axern/control/controld/internal/postgres"
+	pgaudit "github.com/cofy-x/axern/control/controld/internal/postgres/audit"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -98,7 +100,7 @@ func (s *Store) CreatePrincipal(ctx context.Context, actorID, name, displayName 
 	if kind != accesskernel.PrincipalKindHuman && kind != accesskernel.PrincipalKindService {
 		return accesskernel.Principal{}, fmt.Errorf("%w: valid principal kind is required", accesskernel.ErrInvalidArgument)
 	}
-	err := s.withAudit(ctx, actorID, "principal.create", "principal", principal.ID, now, func(tx pgx.Tx) error {
+	err := s.withAudit(ctx, actorID, adminkernel.AuditOperationCreatePrincipal, adminkernel.AuditTargetPrincipal, principal.ID, now, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO principals (principal_id, name, display_name, kind, status, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$6)`, principal.ID, principal.Name, principal.DisplayName, principal.Kind, principal.Status, principal.CreatedAt)
 		return err
 	})
@@ -126,7 +128,7 @@ func (s *Store) ListPrincipals(ctx context.Context) ([]accesskernel.Principal, e
 }
 
 func (s *Store) DisablePrincipal(ctx context.Context, actorID, principalID string, now time.Time) (accesskernel.Principal, error) {
-	err := s.withAudit(ctx, actorID, "principal.disable", "principal", principalID, now, func(tx pgx.Tx) error {
+	err := s.withAudit(ctx, actorID, adminkernel.AuditOperationDisablePrincipal, adminkernel.AuditTargetPrincipal, principalID, now, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE principals SET status='disabled', updated_at=$2 WHERE principal_id=$1 AND status='active'`, principalID, now.UTC())
 		if err == nil && tag.RowsAffected() == 0 {
 			return accesskernel.ErrNotFound
@@ -159,7 +161,7 @@ func (s *Store) AddCredential(ctx context.Context, actorID, principalID, label s
 	if !credential.ExpiresAt.After(now) {
 		return accesskernel.Credential{}, fmt.Errorf("%w: credential is expired", accesskernel.ErrInvalidArgument)
 	}
-	err := s.withAudit(ctx, actorID, "credential.add", "credential", credential.ID, now, func(tx pgx.Tx) error {
+	err := s.withAudit(ctx, actorID, adminkernel.AuditOperationAddCredential, adminkernel.AuditTargetCredential, credential.ID, now, func(tx pgx.Tx) error {
 		var active bool
 		if err := tx.QueryRow(ctx, `SELECT status='active' FROM principals WHERE principal_id=$1 FOR UPDATE`, principalID).Scan(&active); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -199,7 +201,7 @@ func (s *Store) ListCredentials(ctx context.Context, principalID string) ([]acce
 }
 
 func (s *Store) RevokeCredential(ctx context.Context, actorID, credentialID string, now time.Time) (accesskernel.Credential, error) {
-	err := s.withAudit(ctx, actorID, "credential.revoke", "credential", credentialID, now, func(tx pgx.Tx) error {
+	err := s.withAudit(ctx, actorID, adminkernel.AuditOperationRevokeCredential, adminkernel.AuditTargetCredential, credentialID, now, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE principal_credentials SET revoked_at=$2 WHERE credential_id=$1 AND revoked_at IS NULL`, credentialID, now.UTC())
 		if err == nil && tag.RowsAffected() == 0 {
 			return accesskernel.ErrNotFound
@@ -233,7 +235,7 @@ func (s *Store) GrantBinding(ctx context.Context, actorID, principalID string, s
 	} else {
 		return accesskernel.Binding{}, fmt.Errorf("%w: valid scope type is required", accesskernel.ErrInvalidArgument)
 	}
-	err := s.withAudit(ctx, actorID, "role_binding.grant", "role_binding", b.ID, now, func(tx pgx.Tx) error {
+	err := s.withAudit(ctx, actorID, adminkernel.AuditOperationGrantRoleBinding, adminkernel.AuditTargetRoleBinding, b.ID, now, func(tx pgx.Tx) error {
 		if b.Scope == accesskernel.ScopeNamespace {
 			var namespace string
 			if err := tx.QueryRow(ctx, `SELECT namespace FROM namespaces WHERE namespace=$1 AND deleted_at IS NULL FOR KEY SHARE`, b.Namespace).Scan(&namespace); errors.Is(err, pgx.ErrNoRows) {
@@ -301,7 +303,7 @@ func (s *Store) GetBinding(ctx context.Context, bindingID string) (accesskernel.
 }
 
 func (s *Store) RevokeBinding(ctx context.Context, actorID, bindingID string, now time.Time) (accesskernel.Binding, error) {
-	err := s.withAudit(ctx, actorID, "role_binding.revoke", "role_binding", bindingID, now, func(tx pgx.Tx) error {
+	err := s.withAudit(ctx, actorID, adminkernel.AuditOperationRevokeRoleBinding, adminkernel.AuditTargetRoleBinding, bindingID, now, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE role_bindings SET revoked_by_principal_id=$2,revoked_at=$3 WHERE binding_id=$1 AND revoked_at IS NULL`, bindingID, actorID, now.UTC())
 		if err == nil && tag.RowsAffected() == 0 {
 			return accesskernel.ErrNotFound
@@ -332,7 +334,14 @@ func (s *Store) withAudit(ctx context.Context, actorID, operation, targetType, t
 	if err := mutate(tx); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO admin_audit_events(event_id,operation,target_type,target_id,operator_reason,actor_principal_id,created_at) VALUES($1,$2,$3,$4,$5,NULLIF($6,''),$7)`, `admaudit-`+uuid.NewString(), operation, targetType, targetID, "access policy change", actorID, now.UTC()); err != nil {
+	if err := pgaudit.Insert(ctx, tx, adminkernel.AuditEvent{
+		Operation:        operation,
+		TargetType:       targetType,
+		TargetID:         targetID,
+		OperatorReason:   "access policy change",
+		ActorPrincipalID: actorID,
+		CreatedAt:        now,
+	}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

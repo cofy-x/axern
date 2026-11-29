@@ -13,6 +13,7 @@ import (
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
 	tunnelv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
+	"github.com/cofy-x/axern/sdk/go/runstate"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -49,16 +50,6 @@ func lockLifecycleRetry(ctx context.Context, tx pgx.Tx, allocationID string, now
 	return &lockedLifecycleRetry{Item: *item, AllocationState: state}, nil
 }
 
-type adminAuditEvent struct {
-	EventID          string
-	Operation        string
-	TargetType       string
-	TargetID         string
-	OperatorReason   string
-	ActorPrincipalID string
-	CreatedAt        time.Time
-}
-
 func loadLifecycleRetry(ctx context.Context, tx pgx.Tx, allocationID string, now time.Time) (*allocationkernel.LifecycleRetryItem, error) {
 	item, ok, err := pgallocation.LoadLifecycleRetry(ctx, tx, allocationID, now)
 	if err != nil {
@@ -81,8 +72,8 @@ func failRunLifecycleRetry(ctx context.Context, tx pgx.Tx, item allocationkernel
 	tag, err := tx.Exec(ctx, `
 		UPDATE runs
 		SET status = $2, diagnostic_code = $3, message = $4, version = version + 1, updated_at = $5
-		WHERE run_id = $1 AND status NOT IN ($6, $7, $8)
-	`, item.RunID, runv1.RunStatus_RUN_STATUS_FAILED.String(), commonv1.WorkloadDiagnosticCode_WORKLOAD_DIAGNOSTIC_CODE_RUNTIME_START_ERROR.String(), strings.TrimSpace(message), now.UTC(), runv1.RunStatus_RUN_STATUS_SUCCEEDED.String(), runv1.RunStatus_RUN_STATUS_FAILED.String(), runv1.RunStatus_RUN_STATUS_CANCELLED.String())
+		WHERE run_id = $1 AND status <> ALL($6::text[])
+	`, item.RunID, runv1.RunStatus_RUN_STATUS_FAILED.String(), commonv1.WorkloadDiagnosticCode_WORKLOAD_DIAGNOSTIC_CODE_RUNTIME_START_ERROR.String(), strings.TrimSpace(message), now.UTC(), runstate.TerminalNames())
 	if err != nil {
 		return fmt.Errorf("fail run lifecycle retry: %w", err)
 	}
@@ -169,12 +160,8 @@ func requireRunConvergedForClear(ctx context.Context, tx pgx.Tx, item allocation
 	if err != nil {
 		return fmt.Errorf("lock run owner for lifecycle retry clear: %w", err)
 	}
-	switch status {
-	case runv1.RunStatus_RUN_STATUS_SUCCEEDED.String(),
-		runv1.RunStatus_RUN_STATUS_FAILED.String(),
-		runv1.RunStatus_RUN_STATUS_CANCELLED.String():
+	if runstate.IsTerminal(runv1.RunStatus(runv1.RunStatus_value[status])) {
 		return nil
-	default:
-		return grpcstatus.Errorf(codes.FailedPrecondition, "allocation lifecycle retry %q cannot be cleared while run status is %s", item.AllocationID, status)
 	}
+	return grpcstatus.Errorf(codes.FailedPrecondition, "allocation lifecycle retry %q cannot be cleared while run status is %s", item.AllocationID, status)
 }

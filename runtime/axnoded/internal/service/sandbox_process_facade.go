@@ -9,9 +9,7 @@ import (
 )
 
 func (h *sandboxService) configureProcessController() {
-	h.processController = process.NewController(process.Options{
-		ExecTarget: h.sandboxTargetResolver().ExecDirect,
-	})
+	h.processController = process.NewController(h.sandboxTargetResolver().ExecDirect)
 }
 
 func (h *sandboxService) Exec(ctx context.Context, request *runtime.ExecRequest) (*runtime.ExecResponse, error) {

@@ -17,17 +17,7 @@ from axern_sdk.node.async_file_client import AsyncAllocationFileMixin
 from axern_sdk.node.async_process import AsyncSandboxProcess
 from axern_sdk.node.async_computer_use_client import AsyncAllocationComputerUseMixin
 from axern_sdk.node.models import ExecCommand, ExecResult, ProcessEvent
-from axern_sdk.node.protocol import exec_spec, text_exec_result
-
-_MAX_COLLECTED_EXEC_OUTPUT_BYTES = 1 << 20
-
-
-def _process_initial_size(cols: int, rows: int) -> node_pb2.TerminalResize | None:
-    if (cols == 0) != (rows == 0):
-        raise ValueError("initial_cols and initial_rows must both be zero or both be positive")
-    if cols < 0 or rows < 0:
-        raise ValueError("initial_cols and initial_rows must both be positive")
-    return None if cols == 0 else node_pb2.TerminalResize(cols=cols, rows=rows)
+from axern_sdk.node.protocol import ExecOutputCollector, exec_spec, process_open_request, text_exec_result
 
 
 class AsyncAllocationClient(AsyncAllocationCapabilityMixin, AsyncAllocationComputerUseMixin, AsyncAllocationFileMixin):
@@ -122,22 +112,19 @@ class AsyncAllocationClient(AsyncAllocationCapabilityMixin, AsyncAllocationCompu
         rpc_timeout: float | None = None,
     ) -> AsyncSandboxProcess:
         argv = exec_argv(command, shell=shell)
-        initial_size = _process_initial_size(initial_cols, initial_rows)
+        open_request = process_open_request(
+            self._allocation_id, argv, cols=initial_cols, rows=initial_rows,
+            env=env, cwd=cwd, timeout_seconds=timeout_seconds, user=user, tty=tty,
+        )
         channel = self._gateway_channel()
         try:
             call = node_pb2_grpc.NodeSandboxStub(channel).Process(timeout=rpc_timeout)
-            open_payload = node_pb2.ProcessOpen(
-                allocation_id=self._allocation_id,
-                spec=exec_spec(argv, env=env, cwd=cwd, timeout_seconds=timeout_seconds, user=user, tty=tty),
-            )
-            if initial_size is not None:
-                open_payload.initial_size.CopyFrom(initial_size)
-            await call.write(
-                node_pb2.ProcessRequest(
-                    open=open_payload
-                )
-            )
-            first = await call.read()
+            try:
+                await call.write(open_request)
+                first = await call.read()
+            except asyncio.CancelledError:
+                call.cancel()
+                raise
             aio_eof = getattr(grpc.aio, "EOF", object())
             if first is aio_eof:
                 raise SandboxConnectionError("sandbox process stream ended before ready")
@@ -222,31 +209,10 @@ class AsyncAllocationClient(AsyncAllocationCapabilityMixin, AsyncAllocationCompu
             tty=tty,
             rpc_timeout=rpc_timeout,
         )
-        stdout = bytearray()
-        stderr = bytearray()
-        exit_code: int | None = None
-        stdout_truncated = False
-        stderr_truncated = False
+        output = ExecOutputCollector()
         async for event in self._process_events_with_input(process, input or b""):
-            if event.stream == "stdout":
-                remaining = _MAX_COLLECTED_EXEC_OUTPUT_BYTES - len(stdout)
-                stdout.extend(event.data[:remaining])
-                stdout_truncated = stdout_truncated or len(event.data) > remaining
-            elif event.stream == "stderr":
-                remaining = _MAX_COLLECTED_EXEC_OUTPUT_BYTES - len(stderr)
-                stderr.extend(event.data[:remaining])
-                stderr_truncated = stderr_truncated or len(event.data) > remaining
-            elif event.exit_code is not None:
-                exit_code = event.exit_code
-        if exit_code is None:
-            raise SandboxConnectionError("sandbox process ended without exit status")
-        return ExecResult(
-            exit_code=exit_code,
-            stdout=bytes(stdout),
-            stderr=bytes(stderr),
-            stdout_truncated=stdout_truncated,
-            stderr_truncated=stderr_truncated,
-        )
+            output.consume(event)
+        return output.result()
 
     async def _process_events_with_input(
         self,

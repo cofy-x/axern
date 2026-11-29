@@ -12,14 +12,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 )
 
-type Options struct {
-	ExecTarget func(id string) (sandboxtarget.Target, error)
-	Executor   *Executor
-}
-
 type Controller struct {
 	execTarget func(id string) (sandboxtarget.Target, error)
-	executor   *Executor
 }
 
 type ExecStreamServer interface {
@@ -32,15 +26,8 @@ type ProcessStreamServer interface {
 	Context() context.Context
 }
 
-func NewController(options Options) *Controller {
-	executor := options.Executor
-	if executor == nil {
-		executor = NewExecutor()
-	}
-	return &Controller{
-		execTarget: options.ExecTarget,
-		executor:   executor,
-	}
+func NewController(execTarget func(string) (sandboxtarget.Target, error)) *Controller {
+	return &Controller{execTarget: execTarget}
 }
 
 func (c *Controller) Exec(ctx context.Context, request *runtime.ExecRequest) (*runtime.ExecResponse, error) {
@@ -68,7 +55,7 @@ func (c *Controller) Exec(ctx context.Context, request *runtime.ExecRequest) (*r
 	execCtx, cancel := timeoutContext(ctx, request.GetTimeout())
 	defer cancel()
 
-	resp, err := c.executor.Exec(execCtx, processTarget(target), request)
+	resp, err := execContainer(execCtx, target, request)
 	if err != nil {
 		opErr = err
 		return nil, err
@@ -111,7 +98,7 @@ func (c *Controller) ExecStream(stream ExecStreamServer) error {
 	execCtx, cancel := timeoutContext(ctx, open.GetTimeout())
 	defer cancel()
 
-	session, err := c.executor.OpenExec(execCtx, processTarget(target), open)
+	session, err := openSession(execCtx, target, open)
 	if err != nil {
 		opErr = err
 		return err
@@ -162,7 +149,7 @@ func (c *Controller) Process(stream ProcessStreamServer) error {
 	execCtx, cancel := timeoutContext(ctx, open.GetTimeout())
 	defer cancel()
 
-	session, err := c.executor.OpenProcess(execCtx, processTarget(target), open)
+	session, err := openSession(execCtx, target, open)
 	if err != nil {
 		opErr = err
 		return err
@@ -195,13 +182,6 @@ func timeoutContext(parent context.Context, timeout int64) (context.Context, con
 		return context.WithCancel(parent)
 	}
 	return context.WithTimeout(parent, time.Duration(timeout)*time.Second)
-}
-
-func processTarget(target sandboxtarget.Target) Target {
-	return Target{
-		ID:      target.ID,
-		Handler: target.Handler,
-	}
 }
 
 func addRuntimeMetric(op *sdkobs.Operation, target sandboxtarget.Target) {

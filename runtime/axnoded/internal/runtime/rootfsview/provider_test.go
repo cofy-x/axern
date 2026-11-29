@@ -19,6 +19,8 @@ func TestOverlayProviderRejectsUnsafeContainerID(t *testing.T) {
 	require.ErrorContains(t, err, "invalid container ID")
 	require.ErrorContains(t, provider.Remove(context.Background(), "../escape"), "invalid container ID")
 	require.ErrorContains(t, provider.Remove(context.Background(), ""), "invalid container ID")
+	_, err = provider.Prepare(context.Background(), "..", Request{})
+	require.ErrorContains(t, err, "invalid container ID")
 	_, err = provider.Prepare(context.Background(), "escape;command", Request{})
 	require.ErrorContains(t, err, "invalid container ID")
 }

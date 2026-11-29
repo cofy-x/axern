@@ -3,28 +3,12 @@ package process
 import (
 	"context"
 
-	apipb "github.com/cofy-x/axern/runtime/axnoded/internal/apipb/v1"
 	runtime "github.com/cofy-x/axern/runtime/axnoded/internal/apipb/v1"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/contract"
+	"github.com/cofy-x/axern/runtime/axnoded/internal/service/sandboxtarget"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/service/startplan"
 	"github.com/cofy-x/axern/runtime/axnoded/pkg/errord"
 )
-
-type Executor struct{}
-
-func NewExecutor() *Executor {
-	return &Executor{}
-}
-
-type Target struct {
-	ID      string
-	Handler Runtime
-}
-
-type Runtime interface {
-	ExecContainer(context.Context, *apipb.ExecContainerRequest, contract.HandlerOptions) (*apipb.ExecContainerResponse, error)
-	OpenExecSession(context.Context, *apipb.ExecSessionOpen, contract.HandlerOptions) (contract.Session, error)
-}
 
 type StreamResult int
 
@@ -44,11 +28,11 @@ type ProcessStream interface {
 	Send(*runtime.ProcessResponse) error
 }
 
-func (e *Executor) Exec(ctx context.Context, target Target, request *runtime.ExecRequest) (*runtime.ExecResponse, error) {
+func execContainer(ctx context.Context, target sandboxtarget.Target, request *runtime.ExecRequest) (*runtime.ExecResponse, error) {
 	if target.Handler == nil {
 		return nil, errord.ErrInvalidContainer
 	}
-	resp, err := target.Handler.ExecContainer(ctx, &apipb.ExecContainerRequest{
+	resp, err := target.Handler.ExecContainer(ctx, &runtime.ExecContainerRequest{
 		ID:      request.GetID(),
 		Command: request.GetCommand(),
 		Tty:     false,
@@ -70,28 +54,21 @@ func (e *Executor) Exec(ctx context.Context, target Target, request *runtime.Exe
 	}, nil
 }
 
-func (e *Executor) OpenExec(ctx context.Context, target Target, open *runtime.ExecStreamOpen) (contract.Session, error) {
-	if target.Handler == nil {
-		return nil, errord.ErrInvalidContainer
-	}
-	return target.Handler.OpenExecSession(ctx, &apipb.ExecSessionOpen{
-		ID:          open.GetID(),
-		Command:     open.GetCommand(),
-		Tty:         open.GetTty(),
-		Envs:        startplan.KeyValuesFromStringMap(open.GetEnv()),
-		Cwd:         open.GetCwd(),
-		User:        open.GetUser(),
-		InitialSize: open.GetInitialSize(),
-	}, contract.HandlerOptions{
-		ContainerID: target.ID,
-	})
+type sessionOpen interface {
+	GetID() string
+	GetCommand() []string
+	GetTty() bool
+	GetEnv() map[string]string
+	GetCwd() string
+	GetUser() string
+	GetInitialSize() *runtime.TerminalResize
 }
 
-func (e *Executor) OpenProcess(ctx context.Context, target Target, open *runtime.ProcessOpen) (contract.Session, error) {
+func openSession(ctx context.Context, target sandboxtarget.Target, open sessionOpen) (contract.Session, error) {
 	if target.Handler == nil {
 		return nil, errord.ErrInvalidContainer
 	}
-	return target.Handler.OpenExecSession(ctx, &apipb.ExecSessionOpen{
+	return target.Handler.OpenExecSession(ctx, &runtime.ExecSessionOpen{
 		ID:          open.GetID(),
 		Command:     open.GetCommand(),
 		Tty:         open.GetTty(),
