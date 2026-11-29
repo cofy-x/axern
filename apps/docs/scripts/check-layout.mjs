@@ -36,6 +36,23 @@ const CHECKS = {
     if (cards.length > 1 && Math.max(...tops) - Math.min(...tops) > 1) {
       fail('cards-aligned', 'card tops: ' + tops.join(','));
     }`,
+  'scene-modes': `
+    const scene = doc.querySelector('[data-sandbox-scene]');
+    const agent = doc.querySelector('[data-scene-mode="AGENT"]');
+    const batch = doc.querySelector('[data-scene-mode="BATCH"]');
+    const background = getComputedStyle(scene).backgroundImage;
+    batch.click();
+    if (scene.dataset.mode !== 'BATCH' || batch.getAttribute('aria-pressed') !== 'true'
+        || !scene.querySelector('[data-scene-context]').textContent.includes('CONCURRENT RUNS')
+        || scene.querySelector('[data-result-value]').textContent !== '31 OK / 1 FAILED'
+        || getComputedStyle(scene).backgroundImage === background) {
+      fail('scene-modes', 'Concurrent Runs control did not select its scene');
+    }
+    batch.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true}));
+    if (scene.dataset.mode !== 'AGENT' || agent.getAttribute('aria-pressed') !== 'true'
+        || doc.activeElement !== agent) {
+      fail('scene-modes', 'arrow key did not select and focus Agent Sandbox');
+    }`,
   'code-examples': `
     const tabs = [...doc.querySelectorAll('.ax-code [role="tab"]')];
     let copied;
@@ -77,10 +94,10 @@ const CHECKS = {
 };
 
 const CASES = [
-  { path: '/', width: 390, theme: 'dark', checks: ['no-overflow', 'code-examples'] },
+  { path: '/', width: 390, theme: 'dark', checks: ['no-overflow', 'scene-modes', 'code-examples'], flags: ['--disable-webgl', '--force-prefers-reduced-motion'] },
   { path: '/', width: 1500, theme: 'light', checks: ['no-overflow', 'cards-aligned', 'code-examples'] },
   { path: '/', width: 2560, theme: 'dark', checks: ['no-overflow', 'cards-aligned', 'code-examples'] },
-  { path: '/zh-cn/', width: 390, theme: 'light', checks: ['no-overflow', 'code-examples'] },
+  { path: '/zh-cn/', width: 390, theme: 'light', checks: ['no-overflow', 'scene-modes', 'code-examples'], flags: ['--disable-webgl'] },
   { path: '/zh-cn/', width: 1500, theme: 'dark', checks: ['no-overflow', 'cards-aligned', 'code-examples'] },
   { path: '/guides/run/', width: 390, checks: ['no-overflow'] },
   { path: '/guides/run/', width: 2560, checks: ['no-overflow', 'sidebar-groups'] },
@@ -190,7 +207,7 @@ async function main() {
       const target = `http://127.0.0.1:${port}/__layout_check__?case=${index}`;
       const result = await runChrome(
         chrome,
-        ['--headless', '--disable-gpu', '--virtual-time-budget=10000',
+        ['--headless', '--disable-gpu', ...(caseDef.flags ?? []), '--virtual-time-budget=10000',
           `--window-size=${caseDef.width + 110},1000`, '--dump-dom', target],
         60000,
       );

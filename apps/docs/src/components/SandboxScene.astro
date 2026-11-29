@@ -82,37 +82,10 @@
 </div>
 
 <script>
-  const boxEdges = [
-    0, 1, 1, 3, 3, 2, 2, 0,
-    4, 5, 5, 7, 7, 6, 6, 4,
-    0, 4, 1, 5, 2, 6, 3, 7,
-  ];
+  import { boxVertices } from './scene-box';
+  import { createSceneGraphics, observeSceneFrames } from './scene-webgl';
 
-  const boxCorners = (width: number, height: number, depth: number) => [
-    [-width, -height, -depth], [width, -height, -depth],
-    [-width, height, -depth], [width, height, -depth],
-    [-width, -height, depth], [width, -height, depth],
-    [-width, height, depth], [width, height, depth],
-  ];
-
-  const boxLines = (sizes: Array<[number, number, number]>) => {
-    const values: number[] = [];
-    sizes.forEach(([width, height, depth]) => {
-      const corners = boxCorners(width, height, depth);
-      boxEdges.forEach((index) => values.push(...corners[index]));
-    });
-    return new Float32Array(values);
-  };
-
-  const boxFaces = (width: number, height: number, depth: number) => {
-    const corners = boxCorners(width, height, depth);
-    const faces = [
-      0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5,
-      0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6,
-      0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3,
-    ];
-    return new Float32Array(faces.flatMap((index) => corners[index]));
-  };
+  type SceneMode = 'AGENT' | 'BATCH';
 
   const offsetGeometry = (values: Float32Array, x: number, y: number, z: number) => {
     const shifted = new Float32Array(values.length);
@@ -170,7 +143,7 @@
     return new Float32Array(values);
   };
 
-  const servicePoints = (centerY: number) => {
+  const batchPoints = (centerY: number) => {
     const random = seededRandom();
     const values: number[] = [];
     for (let index = 0; index < 24; index += 1) {
@@ -246,76 +219,32 @@
     }
   `;
 
-  document.querySelectorAll<HTMLElement>('[data-sandbox-scene]').forEach((root) => {
-    const canvas = root.querySelector<HTMLCanvasElement>('canvas');
-    const phaseLabel = root.querySelector<HTMLElement>('[data-scene-phase]');
-    const latencyLabel = root.querySelector<HTMLElement>('[data-scene-latency]');
-    const hero = root.closest<HTMLElement>('.ax-hero');
-    const modeButtons = Array.from(hero?.querySelectorAll<HTMLButtonElement>('[data-scene-mode]') ?? []);
-    if (!canvas) return;
-
-    const gl = canvas.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: true });
-    if (!gl) {
-      root.classList.add('ax-scene--fallback');
-      return;
-    }
-
-    const compile = (type: number, source: string) => {
-      const shader = gl.createShader(type);
-      if (!shader) return null;
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      return gl.getShaderParameter(shader, gl.COMPILE_STATUS) ? shader : null;
-    };
-
-    const vertex = compile(gl.VERTEX_SHADER, vertexSource);
-    const fragment = compile(gl.FRAGMENT_SHADER, fragmentSource);
-    const program = gl.createProgram();
-    if (!vertex || !fragment || !program) {
-      root.classList.add('ax-scene--fallback');
-      return;
-    }
-    gl.attachShader(program, vertex);
-    gl.attachShader(program, fragment);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      root.classList.add('ax-scene--fallback');
-      return;
-    }
-    gl.useProgram(program);
-
-    const positionLocation = gl.getAttribLocation(program, 'aPosition');
+  function createRenderer(canvas: HTMLCanvasElement, root: HTMLElement, signal: AbortSignal) {
+    const graphics = createSceneGraphics(canvas, vertexSource, fragmentSource);
+    if (!graphics) return null;
+    const { gl, program, makeBuffer, bind, resize } = graphics;
     const timeLocation = gl.getUniformLocation(program, 'uTime');
-    const aspectLocation = gl.getUniformLocation(program, 'uAspect');
-    const pointSizeLocation = gl.getUniformLocation(program, 'uPointSize');
     const modeLocation = gl.getUniformLocation(program, 'uMode');
     const pointerLocation = gl.getUniformLocation(program, 'uPointer');
     const colorLocation = gl.getUniformLocation(program, 'uColor');
     const pointsLocation = gl.getUniformLocation(program, 'uPoints');
 
-    const makeBuffer = (values: Float32Array) => {
-      const buffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, values, gl.STATIC_DRAW);
-      return { buffer, count: values.length / 3 };
-    };
-
-    const agentFaces = makeBuffer(boxFaces(0.66, 0.38, 0.45));
-    const agentInnerLines = makeBuffer(boxLines([[0.66, 0.38, 0.45]]));
-    const agentOuterLines = makeBuffer(boxLines([[0.92, 0.58, 0.66]]));
-    const replicaFaces = boxFaces(0.56, 0.24, 0.42);
-    const replicaLines = boxLines([[0.56, 0.24, 0.42]]);
-    const servicePrimaryFaces = makeBuffer(offsetGeometry(replicaFaces, 0, -0.36, 0));
-    const serviceSecondaryFaces = makeBuffer(offsetGeometry(replicaFaces, 0, 0.38, 0));
-    const servicePrimaryLines = makeBuffer(offsetGeometry(replicaLines, 0, -0.36, 0));
-    const serviceSecondaryLines = makeBuffer(offsetGeometry(replicaLines, 0, 0.38, 0));
-    const servicePrimaryRoute = makeBuffer(new Float32Array([
+    const agentFaces = makeBuffer(boxVertices('faces', 0.66, 0.38, 0.45));
+    const agentInnerLines = makeBuffer(boxVertices('edges', 0.66, 0.38, 0.45));
+    const agentOuterLines = makeBuffer(boxVertices('edges', 0.92, 0.58, 0.66));
+    const runFaces = boxVertices('faces', 0.56, 0.24, 0.42);
+    const runLines = boxVertices('edges', 0.56, 0.24, 0.42);
+    const batchPrimaryFaces = makeBuffer(offsetGeometry(runFaces, 0, -0.36, 0));
+    const batchSecondaryFaces = makeBuffer(offsetGeometry(runFaces, 0, 0.38, 0));
+    const batchPrimaryLines = makeBuffer(offsetGeometry(runLines, 0, -0.36, 0));
+    const batchSecondaryLines = makeBuffer(offsetGeometry(runLines, 0, 0.38, 0));
+    const batchPrimaryRoute = makeBuffer(new Float32Array([
       -1.28, 0, 0, -0.78, 0, 0,
       -0.78, 0, 0, -0.56, -0.36, 0,
       0.56, -0.36, 0, 0.78, 0, 0,
       0.78, 0, 0, 1.28, 0, 0,
     ]));
-    const serviceScaleRoute = makeBuffer(new Float32Array([
+    const batchSecondaryRoute = makeBuffer(new Float32Array([
       -0.78, 0, 0, -0.56, 0.38, 0,
       0.56, 0.38, 0, 0.78, 0, 0,
     ]));
@@ -324,9 +253,97 @@
     const input = makeBuffer(flowPoints('input'));
     const output = makeBuffer(flowPoints('output'));
     const agentProcesses = makeBuffer(processPoints());
-    const servicePrimaryProcesses = makeBuffer(servicePoints(-0.36));
-    const serviceSecondaryProcesses = makeBuffer(servicePoints(0.38));
-    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const batchPrimaryProcesses = makeBuffer(batchPoints(-0.36));
+    const batchSecondaryProcesses = makeBuffer(batchPoints(0.38));
+    const pointer = { x: 0, y: 0, targetX: 0, targetY: 0 };
+    const primary = (alpha: number) => [0.47, 0.66, 1.0, alpha];
+    const healthy = (alpha: number) => [0.25, 0.82, 0.58, alpha];
+
+    const draw = (
+      entry: { buffer: WebGLBuffer | null; count: number },
+      mode: number,
+      rgba: number[],
+      shaderMode = 0,
+      points = false,
+      offset = 0,
+      count = entry.count,
+    ) => {
+      if (!entry.buffer) return;
+      bind(entry.buffer);
+      gl.uniform4fv(colorLocation, rgba);
+      gl.uniform1f(modeLocation, shaderMode);
+      gl.uniform1f(pointsLocation, points ? 1 : 0);
+      gl.drawArrays(mode, offset, count);
+    };
+
+    const render = (time: number, currentMode: SceneMode, phase: string, executeStep: string, modeFade: number) => {
+      resize(3.2);
+      pointer.x += (pointer.targetX - pointer.x) * 0.035;
+      pointer.y += (pointer.targetY - pointer.y) * 0.035;
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.uniform1f(timeLocation, time);
+      gl.uniform2f(pointerLocation, pointer.x, pointer.y);
+
+      const contained = executeStep === 'BLOCK' || executeStep === 'DENIED';
+      if (currentMode === 'AGENT') {
+        draw(agentFaces, gl.TRIANGLES, contained ? [0.95, 0.34, 0.28, 0.08 * modeFade] : primary((executeStep === 'RUN' ? 0.12 : phase === 'EXECUTE' ? 0.075 : 0.045) * modeFade));
+        for (let ring = 0; ring < 2; ring += 1) {
+          draw(ringBuffer, gl.LINE_STRIP, primary(0.1 * modeFade), 0, false, ring * rings.count, rings.count);
+        }
+        draw(agentOuterLines, gl.LINES, contained ? [0.95, 0.34, 0.28, 0.68 * modeFade] : primary(0.23 * modeFade));
+        draw(agentInnerLines, gl.LINES, primary((executeStep === 'RUN' ? 1 : phase === 'EXECUTE' ? 0.9 : 0.76) * modeFade));
+      } else {
+        const primaryActive = phase === 'READY' || phase === 'EXECUTE' || phase === 'CLEAN';
+        const secondaryActive = phase === 'CLEAN';
+        draw(batchPrimaryFaces, gl.TRIANGLES, healthy((primaryActive ? 0.11 : 0.045) * modeFade));
+        draw(batchSecondaryFaces, gl.TRIANGLES, healthy((secondaryActive ? 0.11 : 0.018) * modeFade));
+        draw(batchPrimaryLines, gl.LINES, healthy((primaryActive ? 0.9 : 0.42) * modeFade));
+        draw(batchSecondaryLines, gl.LINES, healthy((secondaryActive ? 0.9 : 0.18) * modeFade));
+        draw(batchPrimaryRoute, gl.LINES, healthy((phase === 'EXECUTE' ? 0.78 : 0.34) * modeFade));
+        draw(batchSecondaryRoute, gl.LINES, healthy((secondaryActive ? 0.78 : 0.12) * modeFade));
+      }
+
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      const inputAlpha = phase === 'PROVISION' ? 0.9 : executeStep === 'INPUT' ? 0.82 : phase === 'EXECUTE' ? 0.28 : 0.2;
+      const outputAlpha = executeStep === 'OUTPUT' ? 0.92 : executeStep === 'RESULT' ? 0.55 : phase === 'CLEAN' ? 0.3 : 0.12;
+      const processAlpha = executeStep === 'RUN' || executeStep === 'BLOCK' ? 1 : phase === 'EXECUTE' ? 0.62 : phase === 'READY' ? 0.5 : phase === 'PROVISION' ? 0.24 : 0.12;
+      draw(input, gl.POINTS, currentMode === 'BATCH' ? healthy(inputAlpha) : primary(inputAlpha), 1, true);
+      draw(output, gl.POINTS, healthy(outputAlpha), 2, true);
+      if (currentMode === 'AGENT') {
+        draw(agentProcesses, gl.POINTS, healthy(processAlpha), 3, true);
+      } else {
+        draw(batchPrimaryProcesses, gl.POINTS, healthy(processAlpha), 3, true);
+        draw(batchSecondaryProcesses, gl.POINTS, healthy(phase === 'CLEAN' ? 0.88 : 0.08), 3, true);
+      }
+    };
+
+    root.addEventListener('pointermove', (event) => {
+      const bounds = root.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      pointer.targetX = ((event.clientX - bounds.left) / bounds.width - 0.5) * 2;
+      pointer.targetY = ((event.clientY - bounds.top) / bounds.height - 0.5) * -2;
+    }, { signal });
+    root.addEventListener('pointerleave', () => {
+      pointer.targetX = 0;
+      pointer.targetY = 0;
+    }, { signal });
+
+    return { render, dispose: graphics.dispose };
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-sandbox-scene]').forEach((root) => {
+    const canvas = root.querySelector<HTMLCanvasElement>('canvas');
+    const phaseLabel = root.querySelector<HTMLElement>('[data-scene-phase]');
+    const latencyLabel = root.querySelector<HTMLElement>('[data-scene-latency]');
+    const hero = root.closest<HTMLElement>('.ax-hero');
+    const modeButtons = Array.from(hero?.querySelectorAll<HTMLButtonElement>('[data-scene-mode]') ?? []);
+    const controller = new AbortController();
+    const { signal } = controller;
+    const renderer = canvas ? createRenderer(canvas, root, signal) : null;
+
     const timeline = [
       { phase: 'PROVISION', duration: 1.8 },
       { phase: 'READY', duration: 1.6 },
@@ -340,7 +357,6 @@
       EXECUTE: '23 MS',
       CLEAN: '11 MS',
     };
-    const pointer = { x: 0, y: 0, targetX: 0, targetY: 0 };
     const executeEvent = root.querySelector<HTMLElement>('[data-execute-event]');
     const executeDetail = root.querySelector<HTMLElement>('[data-execute-detail]');
     const resourceProcess = root.querySelector<HTMLElement>('[data-resource-process]');
@@ -376,37 +392,25 @@
         cycle: ['01 PROVISION', '02 READY', '03 EXECUTE', '04 CLEAN'],
       },
       BATCH: {
-		context: 'AXERN / CONCURRENT RUNS', id: 'RUN_41C2', runtime: 'RUNSC',
-		command: 'client.map(inputs)', coreLabel: 'SANDBOX POOL', coreRuntime: '32 ACTIVE',
-		flowFunction: 'exec', flowValue: 'command', outputLabel: 'OUTPUTS', outputValue: '32 COMPLETE',
-		resultLabel: 'RUNS', resultValue: '31 OK / 1 FAILED',
-		events: [
-		  ['INPUTS READY', '32 ITEMS'],
-		  ['SANDBOXES READY', 'RUNTIME RUNSC'],
-		  ['OUTPUTS SEALED', 'RESULTS AVAILABLE'],
-		  ['RESOURCES RELEASED', 'CLEANUP COMPLETE'],
-		],
-		cycle: ['01 QUEUE', '02 PROVISION', '03 EXECUTE', '04 CLEAN'],
+        context: 'AXERN / CONCURRENT RUNS', id: 'RUN_41C2', runtime: 'RUNSC',
+        command: 'client.map(inputs)', coreLabel: 'SANDBOX POOL', coreRuntime: '32 ACTIVE',
+        flowFunction: 'exec', flowValue: 'command', outputLabel: 'OUTPUTS', outputValue: '32 COMPLETE',
+        resultLabel: 'RUNS', resultValue: '31 OK / 1 FAILED',
+        events: [
+          ['INPUTS READY', '32 ITEMS'],
+          ['SANDBOXES READY', 'RUNTIME RUNSC'],
+          ['OUTPUTS SEALED', 'RESULTS AVAILABLE'],
+          ['RESOURCES RELEASED', 'CLEANUP COMPLETE'],
+        ],
+        cycle: ['01 QUEUE', '02 PROVISION', '03 EXECUTE', '04 CLEAN'],
       },
     } as const;
     let currentPhase = '';
     let currentExecuteStep = '';
-    let currentMode: keyof typeof modeCopy = 'AGENT';
-    let visible = true;
-    let frame = 0;
+    let currentMode: SceneMode = 'AGENT';
     let startedAt = performance.now() * 0.001;
 
-    const bind = (entry: { buffer: WebGLBuffer | null }) => {
-      gl.bindBuffer(gl.ARRAY_BUFFER, entry.buffer);
-      gl.enableVertexAttribArray(positionLocation);
-      gl.vertexAttribPointer(positionLocation, 3, gl.FLOAT, false, 0, 0);
-    };
-
-    const primary = (alpha: number) => [0.47, 0.66, 1.0, alpha];
-    const healthy = (alpha: number) => [0.25, 0.82, 0.58, alpha];
-
-    const setMode = (mode: keyof typeof modeCopy) => {
-      if (mode === currentMode && root.dataset.mode === mode) return;
+    const setMode = (mode: SceneMode) => {
       currentMode = mode;
       root.dataset.mode = mode;
       const copy = modeCopy[mode];
@@ -423,47 +427,16 @@
       if (resourceProcess) resourceProcess.textContent = 'PROC 01';
     };
 
-    const resize = () => {
-      const bounds = canvas.getBoundingClientRect();
-      const ratio = Math.min(devicePixelRatio || 1, 1.5);
-      const width = Math.max(1, Math.round(bounds.width * ratio));
-      const height = Math.max(1, Math.round(bounds.height * ratio));
-      if (canvas.width !== width || canvas.height !== height) {
-        canvas.width = width;
-        canvas.height = height;
-      }
-      gl.viewport(0, 0, width, height);
-      gl.uniform1f(aspectLocation, width / height);
-      gl.uniform1f(pointSizeLocation, ratio * 3.2);
-    };
-
-    const draw = (
-      entry: { buffer: WebGLBuffer | null; count: number },
-      mode: number,
-      rgba: number[],
-      shaderMode = 0,
-      points = false,
-      offset = 0,
-      count = entry.count,
-    ) => {
-      bind(entry);
-      gl.uniform4fv(colorLocation, rgba);
-      gl.uniform1f(modeLocation, shaderMode);
-      gl.uniform1f(pointsLocation, points ? 1 : 0);
-      gl.drawArrays(mode, offset, count);
-    };
+    const phaseName = (phase: string) => currentMode === 'BATCH'
+      ? ({ PROVISION: 'QUEUE', READY: 'PROVISION' }[phase] ?? phase)
+      : phase;
 
     const setPhase = (phase: string) => {
       if (phase === currentPhase) return;
       currentPhase = phase;
       root.dataset.phase = phase;
+      if (phaseLabel) phaseLabel.textContent = phaseName(phase);
       if (latencyLabel) latencyLabel.textContent = phaseLatency[phase] ?? '—';
-      if (currentMode === 'BATCH' && textTargets.coreRuntime) {
-        textTargets.coreRuntime.textContent = phase === 'CLEAN' ? '02 HEALTHY' : '01 HEALTHY';
-      }
-      if (currentMode === 'BATCH' && textTargets.resultValue) {
-        textTargets.resultValue.textContent = phase === 'CLEAN' ? 'READY / 2 REPLICAS' : 'READY / 1 REPLICA';
-      }
       if (resourceProcess) resourceProcess.textContent = currentMode === 'BATCH' && phase === 'CLEAN' ? 'PROC 32' : 'PROC 01';
     };
 
@@ -482,27 +455,24 @@
         BLOCK: ['BOUNDARY ENFORCED', 'HOST ACCESS BLOCKED'],
         DENIED: ['ATTEMPT CONTAINED', 'HOST BOUNDARY INTACT'],
       } : {
-        INPUT: ['REQUEST RECEIVED', 'ROUTE /HEALTH'],
-        RUN: ['HANDLER RUNNING', 'RUNTIME RUNSC'],
-        OUTPUT: ['RESPONSE STREAMING', 'HTTP 200'],
+        INPUT: ['INPUTS READY', '32 ITEMS'],
+        RUN: ['SANDBOXES RUNNING', 'RUNTIME RUNSC'],
+        OUTPUT: ['OUTPUTS SEALED', 'RESULTS AVAILABLE'],
         RESULT: ['BATCH COMPLETE', 'PASS 31 / FAIL 1'],
       };
-      const values = copy[step] ?? copy.INPUT;
+      const values = copy[step] ?? modeCopy[currentMode].events[2];
       if (executeEvent) executeEvent.textContent = values[0];
       if (executeDetail) executeDetail.textContent = values[1];
       const displayStep = currentMode === 'BATCH'
-        ? ({ INPUT: 'REQUEST', RUN: 'SERVE', OUTPUT: 'RESPONSE', RESULT: 'HEALTHY' }[step] ?? step)
+        ? ({ INPUT: 'INPUTS', RUN: 'RUNS', OUTPUT: 'OUTPUTS', RESULT: 'RESULTS' }[step] ?? step)
         : ({ ATTACK: 'UNTRUSTED', BLOCK: 'CONTAIN', DENIED: 'DENIED', RESULT: 'OUTPUT' }[step] ?? step);
-      if (phaseLabel) phaseLabel.textContent = step ? `${currentMode === 'BATCH' ? 'EVALUATE' : 'EXECUTE'} / ${displayStep}` : currentPhase;
+      if (phaseLabel) phaseLabel.textContent = step ? `EXECUTE / ${displayStep}` : phaseName(currentPhase);
       if (latencyLabel && step) {
         latencyLabel.textContent = step === 'INPUT' ? '7 MS' : step === 'RUN' ? '23 MS' : step === 'OUTPUT' ? '29 MS' : '31 MS';
       }
     };
 
-    const render = (now: number) => {
-      resize();
-      pointer.x += (pointer.targetX - pointer.x) * 0.035;
-      pointer.y += (pointer.targetY - pointer.y) * 0.035;
+    const render = (now: number, reducedMotion: boolean) => {
       const time = reducedMotion ? 3.2 : now * 0.001 - startedAt;
       const cycleTime = time % cycleDuration;
       let elapsed = cycleTime;
@@ -531,70 +501,11 @@
                     : 'DENIED'
         : phaseProgress < 0.2 ? 'INPUT' : phaseProgress < 0.45 ? 'RUN' : phaseProgress < 0.65 ? 'OUTPUT' : 'RESULT';
       setExecuteStep(executeStep);
-      if (!executeStep && phaseLabel) {
-        phaseLabel.textContent = currentMode === 'BATCH'
-          ? ({ PROVISION: 'DEPLOY', READY: 'READY', CLEAN: 'SCALE' }[phase] ?? phase)
-          : phase;
-      }
-
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      gl.uniform1f(timeLocation, time);
-      gl.uniform2f(pointerLocation, pointer.x, pointer.y);
-
-      const contained = executeStep === 'BLOCK' || executeStep === 'DENIED';
-      const modeFade = reducedMotion ? 1 : Math.min(1, cycleTime / 0.7);
-      if (currentMode === 'AGENT') {
-        draw(agentFaces, gl.TRIANGLES, contained ? [0.95, 0.34, 0.28, 0.08 * modeFade] : primary((executeStep === 'RUN' ? 0.12 : phase === 'EXECUTE' ? 0.075 : 0.045) * modeFade));
-        for (let ring = 0; ring < 2; ring += 1) {
-          draw(ringBuffer, gl.LINE_STRIP, primary(0.1 * modeFade), 0, false, ring * rings.count, rings.count);
-        }
-        draw(agentOuterLines, gl.LINES, contained ? [0.95, 0.34, 0.28, 0.68 * modeFade] : primary(0.23 * modeFade));
-        draw(agentInnerLines, gl.LINES, primary((executeStep === 'RUN' ? 1 : phase === 'EXECUTE' ? 0.9 : 0.76) * modeFade));
-      } else {
-        const serving = phase === 'READY' || phase === 'EXECUTE' || phase === 'CLEAN';
-        const scaling = phase === 'CLEAN';
-        draw(servicePrimaryFaces, gl.TRIANGLES, healthy((serving ? 0.11 : 0.045) * modeFade));
-        draw(serviceSecondaryFaces, gl.TRIANGLES, healthy((scaling ? 0.11 : 0.018) * modeFade));
-        draw(servicePrimaryLines, gl.LINES, healthy((serving ? 0.9 : 0.42) * modeFade));
-        draw(serviceSecondaryLines, gl.LINES, healthy((scaling ? 0.9 : 0.18) * modeFade));
-        draw(servicePrimaryRoute, gl.LINES, healthy((phase === 'EXECUTE' ? 0.78 : 0.34) * modeFade));
-        draw(serviceScaleRoute, gl.LINES, healthy((scaling ? 0.78 : 0.12) * modeFade));
-      }
-
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-      const inputAlpha = phase === 'PROVISION' ? 0.9 : executeStep === 'INPUT' ? 0.82 : phase === 'EXECUTE' ? 0.28 : 0.2;
-      const outputAlpha = executeStep === 'OUTPUT' ? 0.92 : executeStep === 'RESULT' ? 0.55 : phase === 'CLEAN' ? 0.3 : 0.12;
-      const processAlpha = executeStep === 'RUN' || executeStep === 'BLOCK' ? 1 : phase === 'EXECUTE' ? 0.62 : phase === 'READY' ? 0.5 : phase === 'PROVISION' ? 0.24 : 0.12;
-      draw(input, gl.POINTS, currentMode === 'BATCH' ? healthy(inputAlpha) : primary(inputAlpha), 1, true);
-      draw(output, gl.POINTS, healthy(outputAlpha), 2, true);
-      if (currentMode === 'AGENT') {
-        draw(agentProcesses, gl.POINTS, healthy(processAlpha), 3, true);
-      } else {
-        draw(servicePrimaryProcesses, gl.POINTS, healthy(processAlpha), 3, true);
-        draw(serviceSecondaryProcesses, gl.POINTS, healthy(phase === 'CLEAN' ? 0.88 : 0.08), 3, true);
-      }
-
-      if (!reducedMotion && visible && !document.hidden) frame = requestAnimationFrame(render);
+      renderer?.render(time, currentMode, phase, executeStep, reducedMotion ? 1 : Math.min(1, cycleTime / 0.7));
     };
 
-    root.addEventListener('pointermove', (event) => {
-      const bounds = root.getBoundingClientRect();
-      pointer.targetX = ((event.clientX - bounds.left) / bounds.width - 0.5) * 2;
-      pointer.targetY = ((event.clientY - bounds.top) / bounds.height - 0.5) * -2;
-    });
-    root.addEventListener('pointerleave', () => {
-      pointer.targetX = 0;
-      pointer.targetY = 0;
-    });
-
-    const start = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(render);
-    };
-    const selectMode = (mode: keyof typeof modeCopy) => {
+    const frames = renderer ? observeSceneFrames(root, '120px', render) : null;
+    const selectMode = (mode: SceneMode) => {
       startedAt = performance.now() * 0.001;
       currentPhase = '';
       currentExecuteStep = '';
@@ -604,10 +515,11 @@
         const active = button.dataset.sceneMode === mode;
         button.setAttribute('aria-pressed', String(active));
       });
-      start();
+      setPhase('READY');
+      frames?.start();
     };
     modeButtons.forEach((button, index) => {
-      button.addEventListener('click', () => selectMode(button.dataset.sceneMode === 'BATCH' ? 'BATCH' : 'AGENT'));
+      button.addEventListener('click', () => selectMode(button.dataset.sceneMode === 'BATCH' ? 'BATCH' : 'AGENT'), { signal });
       button.addEventListener('keydown', (event) => {
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
         event.preventDefault();
@@ -615,16 +527,12 @@
         const next = modeButtons[(index + offset + modeButtons.length) % modeButtons.length];
         next.focus();
         selectMode(next.dataset.sceneMode === 'BATCH' ? 'BATCH' : 'AGENT');
-      });
+      }, { signal });
     });
-    const observer = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
-      if (visible) start();
-      else cancelAnimationFrame(frame);
-    }, { rootMargin: '120px' });
-    observer.observe(root);
-    new ResizeObserver(start).observe(root);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && visible) start(); });
-    start();
+    document.addEventListener('astro:before-swap', () => {
+      controller.abort();
+      frames?.dispose();
+      renderer?.dispose();
+    }, { once: true });
   });
 </script>
