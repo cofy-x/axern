@@ -354,7 +354,7 @@ func allocationStartRequest(req *nodelifecyclev1.CreateAllocationRequest) (*runt
 		Cwd:              cwd,
 		PrimaryUser:      proto.CloneOf(spec.GetPrimaryUser()),
 		Env:              cloneStringMap(spec.GetEnv()),
-		Mounts:           toRuntimeLifecycleMountsFromAllocation(spec.GetMounts()),
+		Mounts:           toRuntimeLifecycleMounts(spec.GetMounts()),
 		Rootfs:           rootfsConfig,
 		ExecutionProfile: proto.CloneOf(spec.GetExecutionProfile()),
 	}
@@ -381,49 +381,6 @@ func allocationStartRequest(req *nodelifecyclev1.CreateAllocationRequest) (*runt
 			spec.GetExtensionCapabilityRequirements(),
 		),
 		ExecutionLeaseTtlSeconds: req.GetExecutionLeaseTtlSeconds(),
-	}, nil
-}
-
-func resolvedSandboxStartRequest(containerID string, spec *nodelifecyclev1.ResolvedExecutionConfig) (*runtimev1.StartRequest, error) {
-	if primary := spec.GetPrimaryUser(); primary != nil && (primary.Uid == nil || primary.Gid == nil || primary.GetUid() == 0 || primary.GetUid() == ^uint32(0) || primary.GetGid() == ^uint32(0)) {
-		return nil, grpcstatus.Error(codes.InvalidArgument, "config.primary_user requires a nonzero Linux uid and an explicit Linux gid")
-	}
-	cwd := strings.TrimSpace(spec.GetCwd())
-
-	rootfsConfig, err := lifecycleRootfsConfig(spec)
-	if err != nil {
-		return nil, err
-	}
-
-	preparedEnvironment := &runtimev1.ResolvedEnvironment{
-		Argv:             append([]string(nil), spec.GetArgv()...),
-		Cwd:              cwd,
-		PrimaryUser:      proto.CloneOf(spec.GetPrimaryUser()),
-		Env:              cloneStringMap(spec.GetEnv()),
-		Mounts:           toRuntimeLifecycleMounts(spec.GetMounts()),
-		Rootfs:           rootfsConfig,
-		ExecutionProfile: proto.CloneOf(spec.GetExecutionProfile()),
-	}
-	preparedEnvironment.ID = stableResolvedEnvironmentID(preparedEnvironment)
-	if preparedEnvironment.ID == "" {
-		return nil, grpcstatus.Error(codes.Internal, "build stable prepared environment id")
-	}
-	return &runtimev1.StartRequest{
-		Environment:            preparedEnvironment,
-		Resources:              proto.CloneOf(spec.GetResources()),
-		AllocationID:           containerID,
-		Network:                proto.CloneOf(spec.GetNetwork()),
-		RegistryCredential:     cloneRegistryCredential(spec.GetRegistryCredential()),
-		SecretEnv:              cloneResolvedSecretEnv(spec.GetSecretEnv()),
-		SecretFiles:            cloneResolvedSecretFiles(spec.GetSecretFiles()),
-		Stdout:                 spec.GetStdoutPath(),
-		Stderr:                 spec.GetStderrPath(),
-		ImageMounts:            cloneImageMounts(spec.GetImageMounts()),
-		CapabilityRequirements: cloneCapabilityRequirements(spec.GetCapabilityRequirements()),
-		DeclaredOutputs:        cloneDeclaredOutputs(spec.GetDeclaredOutputs()),
-		ExtensionCapabilityRequirements: cloneExtensionCapabilityRequirements(
-			spec.GetExtensionCapabilityRequirements(),
-		),
 	}, nil
 }
 
@@ -537,10 +494,6 @@ func toRuntimeLifecycleMounts(in []*nodelifecyclev1.SandboxMount) []*runtimev1.M
 		})
 	}
 	return out
-}
-
-func toRuntimeLifecycleMountsFromAllocation(in []*nodelifecyclev1.SandboxMount) []*runtimev1.Mount {
-	return toRuntimeLifecycleMounts(in)
 }
 
 func cloneRegistryCredential(in *nodelifecyclev1.RegistryCredential) *runtimev1.RegistryCredential {
