@@ -17,18 +17,13 @@ from axern.control.tunnel.v1 import tunnel_pb2, tunnel_pb2_grpc
 from axern_sdk._internal.run_state import rootfs_snapshot_result, run_is_terminal
 from axern_sdk._internal.channel import async_control_channel
 from axern_sdk._internal.errors import sandbox_rpc_error
+from axern_sdk._internal.read_stream import ReadStreamRetry
 from axern_sdk._internal.resources import ResourceQuantity
 from axern_sdk._internal.sealed_output import SealedOutputWriter, sealed_output_from_proto
 from axern_sdk._internal.specs import environment_spec, execution_projections, run_request
-from axern_sdk.context import _context_channel_options, _env_connection, load_context
+from axern_sdk.context import DEFAULT_ENDPOINT, _context_channel_options, _env_connection, load_context
 from axern_sdk.errors import SandboxLifecycleError, SandboxTimeoutError
 from axern_sdk.network_policy import NetworkPolicy
-from axern_sdk.client import (
-    DEFAULT_ENDPOINT,
-    _is_transient_stream_code,
-    _STREAM_RETRY_MAX_SECONDS,
-    _STREAM_RETRY_MIN_SECONDS,
-)
 from axern_sdk.models import (
     DeclaredOutput,
     ImageMount,
@@ -275,21 +270,11 @@ class AsyncAxernClient:
             raise ValueError("run_id is required")
         if after_version < 0:
             raise ValueError("after_version must be non-negative")
-        deadline = (
-            None if timeout is None else asyncio.get_running_loop().time() + timeout
-        )
+        retry = ReadStreamRetry(timeout, asyncio.get_running_loop().time)
+        timeout_error = SandboxTimeoutError(f"run {run_id} watch timed out", operation="watch run")
         version = after_version
-        retry_delay = _STREAM_RETRY_MIN_SECONDS
         while True:
-            remaining = (
-                None
-                if deadline is None
-                else deadline - asyncio.get_running_loop().time()
-            )
-            if remaining is not None and remaining <= 0:
-                raise SandboxTimeoutError(
-                    f"run {run_id} watch timed out", operation="watch run"
-                )
+            remaining = retry.remaining(timeout_error)
             call = self.runs.WatchRun(
                 run_pb2.WatchRunRequest(run_id=run_id, after_version=version),
                 timeout=remaining,
@@ -299,27 +284,15 @@ class AsyncAxernClient:
                     if not response.HasField("run") or response.run.version <= version:
                         continue
                     version = response.run.version
-                    retry_delay = _STREAM_RETRY_MIN_SECONDS
+                    retry.progress()
                     yield response.run
                 return
             except grpc.aio.AioRpcError as exc:
-                if not _is_transient_stream_code(exc.code()):
+                if not retry.permits(exc.code()):
                     raise sandbox_rpc_error(exc, operation="watch run") from exc
             finally:
                 call.cancel()
-            remaining = (
-                None
-                if deadline is None
-                else deadline - asyncio.get_running_loop().time()
-            )
-            if remaining is not None and remaining <= 0:
-                raise SandboxTimeoutError(
-                    f"run {run_id} watch timed out", operation="watch run"
-                )
-            await asyncio.sleep(
-                retry_delay if remaining is None else min(retry_delay, remaining)
-            )
-            retry_delay = min(retry_delay * 2, _STREAM_RETRY_MAX_SECONDS)
+            await asyncio.sleep(retry.next_delay(timeout_error))
 
     async def create_workspace(
         self,
@@ -668,29 +641,18 @@ class AsyncAxernClient:
 
         if not run_id.strip():
             raise ValueError("run_id is required")
+        retry = ReadStreamRetry(timeout, asyncio.get_running_loop().time)
         run = await self.get_run(run_id, timeout=timeout)
         if not run.allocation_id:
             raise RuntimeError(f"run {run_id} output is not available yet")
         next_cursor = cursor
         channel = self._channel
         assert channel is not None
-        deadline = (
-            None if timeout is None else asyncio.get_running_loop().time() + timeout
+        timeout_error = SandboxTimeoutError(
+            f"run {run_id} output read timed out", operation="read run output", allocation_id=run.allocation_id
         )
-        retry_delay = _STREAM_RETRY_MIN_SECONDS
-        not_found_since: float | None = None
         while True:
-            remaining = (
-                None
-                if deadline is None
-                else deadline - asyncio.get_running_loop().time()
-            )
-            if remaining is not None and remaining <= 0:
-                raise SandboxTimeoutError(
-                    f"run {run_id} output read timed out",
-                    operation="read run output",
-                    allocation_id=run.allocation_id,
-                )
+            remaining = retry.remaining(timeout_error)
             call = node_pb2_grpc.NodeSandboxStub(channel).ReadOutput(
                 node_pb2.ReadOutputRequest(
                     allocation_id=run.allocation_id, cursor=next_cursor, follow=follow
@@ -700,47 +662,17 @@ class AsyncAxernClient:
             try:
                 async for event in call:
                     next_cursor = event.next_cursor
-                    retry_delay = _STREAM_RETRY_MIN_SECONDS
-                    not_found_since = None
+                    retry.progress()
                     yield event
                 return
             except grpc.aio.AioRpcError as exc:
-                startup_not_found = exc.code() == grpc.StatusCode.NOT_FOUND
-                if not follow or (
-                    not _is_transient_stream_code(exc.code()) and not startup_not_found
-                ):
+                if not follow or not retry.permits(exc.code(), waiting_for_output=True):
                     raise sandbox_rpc_error(
-                        exc,
-                        operation="read run output",
-                        allocation_id=run.allocation_id,
+                        exc, operation="read run output", allocation_id=run.allocation_id
                     ) from exc
-                if startup_not_found:
-                    not_found_since = (
-                        not_found_since or asyncio.get_running_loop().time()
-                    )
-                    if asyncio.get_running_loop().time() - not_found_since >= 30:
-                        raise sandbox_rpc_error(
-                            exc,
-                            operation="read run output",
-                            allocation_id=run.allocation_id,
-                        ) from exc
             finally:
                 call.cancel()
-            remaining = (
-                None
-                if deadline is None
-                else deadline - asyncio.get_running_loop().time()
-            )
-            if remaining is not None and remaining <= 0:
-                raise SandboxTimeoutError(
-                    f"run {run_id} output read timed out",
-                    operation="read run output",
-                    allocation_id=run.allocation_id,
-                )
-            await asyncio.sleep(
-                retry_delay if remaining is None else min(retry_delay, remaining)
-            )
-            retry_delay = min(retry_delay * 2, _STREAM_RETRY_MAX_SECONDS)
+            await asyncio.sleep(retry.next_delay(timeout_error))
 
     async def delete_environment(
         self,

@@ -17,10 +17,11 @@ from axern.control.tunnel.v1 import tunnel_pb2, tunnel_pb2_grpc
 from axern_sdk._internal.run_state import rootfs_snapshot_result, run_is_terminal
 from axern_sdk._internal.channel import control_channel
 from axern_sdk._internal.errors import sandbox_rpc_error
+from axern_sdk._internal.read_stream import ReadStreamRetry
 from axern_sdk._internal.resources import ResourceQuantity
 from axern_sdk._internal.sealed_output import SealedOutputWriter, sealed_output_from_proto
 from axern_sdk._internal.specs import environment_spec, execution_projections, run_request
-from axern_sdk.context import _context_channel_options, _env_connection, load_context
+from axern_sdk.context import DEFAULT_ENDPOINT, _context_channel_options, _env_connection, load_context
 from axern_sdk.errors import SandboxLifecycleError, SandboxTimeoutError
 from axern_sdk.network_policy import NetworkPolicy
 from axern_sdk.models import (
@@ -34,9 +35,6 @@ from axern_sdk.models import (
 from axern_sdk.tunnel.config import _GatewayTransport
 
 
-DEFAULT_ENDPOINT = "127.0.0.1:25000"
-_STREAM_RETRY_MIN_SECONDS = 0.1
-_STREAM_RETRY_MAX_SECONDS = 2.0
 _T = TypeVar("_T")
 
 
@@ -49,10 +47,6 @@ def _control_rpc(
         raise sandbox_rpc_error(
             exc, operation=operation, allocation_id=allocation_id
         ) from exc
-
-
-def _is_transient_stream_code(code: grpc.StatusCode) -> bool:
-    return code in {grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED}
 
 
 class AxernClient:
@@ -555,15 +549,11 @@ class AxernClient:
             raise ValueError("run_id is required")
         if after_version < 0:
             raise ValueError("after_version must be non-negative")
-        deadline = None if timeout is None else time.monotonic() + timeout
+        retry = ReadStreamRetry(timeout, time.monotonic)
+        timeout_error = SandboxTimeoutError(f"run {run_id} watch timed out", operation="watch run")
         version = after_version
-        retry_delay = _STREAM_RETRY_MIN_SECONDS
         while True:
-            remaining = None if deadline is None else deadline - time.monotonic()
-            if remaining is not None and remaining <= 0:
-                raise SandboxTimeoutError(
-                    f"run {run_id} watch timed out", operation="watch run"
-                )
+            remaining = retry.remaining(timeout_error)
             call = self.runs.WatchRun(
                 run_pb2.WatchRunRequest(run_id=run_id, after_version=version),
                 timeout=remaining,
@@ -573,23 +563,15 @@ class AxernClient:
                     if not response.HasField("run") or response.run.version <= version:
                         continue
                     version = response.run.version
-                    retry_delay = _STREAM_RETRY_MIN_SECONDS
+                    retry.progress()
                     yield response.run
                 return
             except grpc.RpcError as exc:
-                if not _is_transient_stream_code(exc.code()):
+                if not retry.permits(exc.code()):
                     raise sandbox_rpc_error(exc, operation="watch run") from exc
             finally:
                 call.cancel()
-            remaining = None if deadline is None else deadline - time.monotonic()
-            if remaining is not None and remaining <= 0:
-                raise SandboxTimeoutError(
-                    f"run {run_id} watch timed out", operation="watch run"
-                )
-            time.sleep(
-                retry_delay if remaining is None else min(retry_delay, remaining)
-            )
-            retry_delay = min(retry_delay * 2, _STREAM_RETRY_MAX_SECONDS)
+            time.sleep(retry.next_delay(timeout_error))
 
     def read_run_output(
         self,
@@ -603,21 +585,16 @@ class AxernClient:
 
         if not run_id.strip():
             raise ValueError("run_id is required")
+        retry = ReadStreamRetry(timeout, time.monotonic)
         run = self.get_run(run_id, timeout=timeout)
         if not run.allocation_id:
             raise RuntimeError(f"run {run_id} output is not available yet")
         next_cursor = cursor
-        deadline = None if timeout is None else time.monotonic() + timeout
-        retry_delay = _STREAM_RETRY_MIN_SECONDS
-        not_found_since: float | None = None
+        timeout_error = SandboxTimeoutError(
+            f"run {run_id} output read timed out", operation="read run output", allocation_id=run.allocation_id
+        )
         while True:
-            remaining = None if deadline is None else deadline - time.monotonic()
-            if remaining is not None and remaining <= 0:
-                raise SandboxTimeoutError(
-                    f"run {run_id} output read timed out",
-                    operation="read run output",
-                    allocation_id=run.allocation_id,
-                )
+            remaining = retry.remaining(timeout_error)
             call = node_pb2_grpc.NodeSandboxStub(self._channel).ReadOutput(
                 node_pb2.ReadOutputRequest(
                     allocation_id=run.allocation_id, cursor=next_cursor, follow=follow
@@ -627,41 +604,17 @@ class AxernClient:
             try:
                 for event in call:
                     next_cursor = event.next_cursor
-                    retry_delay = _STREAM_RETRY_MIN_SECONDS
-                    not_found_since = None
+                    retry.progress()
                     yield event
                 return
             except grpc.RpcError as exc:
-                startup_not_found = exc.code() == grpc.StatusCode.NOT_FOUND
-                if not follow or (
-                    not _is_transient_stream_code(exc.code()) and not startup_not_found
-                ):
+                if not follow or not retry.permits(exc.code(), waiting_for_output=True):
                     raise sandbox_rpc_error(
-                        exc,
-                        operation="read run output",
-                        allocation_id=run.allocation_id,
+                        exc, operation="read run output", allocation_id=run.allocation_id
                     ) from exc
-                if startup_not_found:
-                    not_found_since = not_found_since or time.monotonic()
-                    if time.monotonic() - not_found_since >= 30:
-                        raise sandbox_rpc_error(
-                            exc,
-                            operation="read run output",
-                            allocation_id=run.allocation_id,
-                        ) from exc
             finally:
                 call.cancel()
-            remaining = None if deadline is None else deadline - time.monotonic()
-            if remaining is not None and remaining <= 0:
-                raise SandboxTimeoutError(
-                    f"run {run_id} output read timed out",
-                    operation="read run output",
-                    allocation_id=run.allocation_id,
-                )
-            time.sleep(
-                retry_delay if remaining is None else min(retry_delay, remaining)
-            )
-            retry_delay = min(retry_delay * 2, _STREAM_RETRY_MAX_SECONDS)
+            time.sleep(retry.next_delay(timeout_error))
 
     def create_tunnel_session(
         self,

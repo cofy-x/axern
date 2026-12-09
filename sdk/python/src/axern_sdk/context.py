@@ -9,6 +9,9 @@ from pathlib import Path
 from typing import Any, TypedDict
 
 
+DEFAULT_ENDPOINT = "127.0.0.1:25000"
+
+
 @dataclass(frozen=True)
 class TLSContext:
     ca_cert: str
