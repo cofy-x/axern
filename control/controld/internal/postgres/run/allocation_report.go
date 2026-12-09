@@ -21,7 +21,7 @@ import (
 )
 
 func (s *Store) BatchReportAllocationLifecycle(ctx context.Context, nodeID string, observations []*nodev1.AllocationLifecycleObservation, now time.Time) error {
-	err := s.withTx(ctx, func(tx pgx.Tx) error {
+	err := s.db.WithTx(ctx, runTransaction, func(tx pgx.Tx) error {
 		allocations, err := lockReportedAllocations(ctx, tx, allocationIDsFromRunObservations(observations))
 		if err != nil {
 			return err

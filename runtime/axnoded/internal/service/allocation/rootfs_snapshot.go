@@ -82,7 +82,7 @@ func (h *Controller) sealRootfsSnapshot(ctx context.Context, allocationID string
 	state := h.allocationStates[allocationID]
 	var record *apipb.AllocationState
 	if state != nil {
-		record = cloneAllocationRecord(state.record)
+		record = proto.CloneOf(state.record)
 	}
 	h.stateMu.RUnlock()
 	if record == nil || record.GetRootfsSnapshot() == nil {

@@ -45,7 +45,7 @@ func (s *MemoryNodeStore) Report(ctx context.Context, params nodekernel.ReportPa
 	}
 	record.NodeTarget = params.NodeTarget
 	record.LastHeartbeatAt = params.Now
-	record.Summary = cloneNodeSummary(params.Summary)
+	record.Summary = proto.CloneOf(params.Summary)
 	return cloneNodeRecord(record), nil
 }
 
@@ -150,18 +150,11 @@ func cloneNodeRecord(in *nodekernel.Record) *nodekernel.Record {
 	return &nodekernel.Record{
 		NodeID:          in.NodeID,
 		NodeTarget:      in.NodeTarget,
-		Summary:         cloneNodeSummary(in.Summary),
+		Summary:         proto.CloneOf(in.Summary),
 		Lifecycle:       in.Lifecycle,
 		AdmittedAt:      in.AdmittedAt,
 		LastHeartbeatAt: in.LastHeartbeatAt,
 		RetiredAt:       in.RetiredAt,
 		RetiredReason:   in.RetiredReason,
 	}
-}
-
-func cloneNodeSummary(in *nodev1.NodeSummary) *nodev1.NodeSummary {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*nodev1.NodeSummary)
 }

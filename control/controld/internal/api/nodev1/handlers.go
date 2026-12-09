@@ -248,28 +248,12 @@ func recordAllocationLifecycleStateReportStage(ctx context.Context, stage string
 	if started.IsZero() {
 		return
 	}
-	result := sdkobs.ResultOK
-	errorClass := ""
-	if err != nil {
-		result = sdkobs.ResultError
-		errorClass = allocationReportErrorClass(err)
-	}
+	result, errorClass := sdkobs.RPCResult(err)
 	sdkobs.DurationHistogram(ctrlobs.MetricAllocationLifecycleReportStageDuration.Name, ctrlobs.MetricAllocationLifecycleReportStageDuration.Description).RecordDuration(ctx, time.Since(started),
 		attribute.String(sdkobs.AttrStage, stage),
 		attribute.String(sdkobs.AttrResult, result),
 		attribute.String(sdkobs.AttrErrorClass, errorClass),
 	)
-}
-
-func allocationReportErrorClass(err error) string {
-	if err == nil {
-		return ""
-	}
-	code := grpcstatus.Code(err)
-	if code != codes.OK && code != codes.Unknown {
-		return strings.ToLower(code.String())
-	}
-	return "error"
 }
 
 func (s *Server) WatchAllocationAccessGrants(req *controlnodev1.WatchAllocationAccessGrantsRequest, stream controlnodev1.NodeControl_WatchAllocationAccessGrantsServer) error {

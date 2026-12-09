@@ -2,15 +2,12 @@ package resourceadmission
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	resourcekernel "github.com/cofy-x/axern/control/controld/internal/kernel/resource"
 	ctrlobs "github.com/cofy-x/axern/control/controld/internal/observability"
 	sdkobs "github.com/cofy-x/axern/lib/go/observability"
 	"go.opentelemetry.io/otel/attribute"
-	"google.golang.org/grpc/codes"
-	grpcstatus "google.golang.org/grpc/status"
 )
 
 type quotaAdmissionResult string
@@ -63,17 +60,7 @@ func recordResourceAdmissionStage(ctx context.Context, stage string, started tim
 	if started.IsZero() {
 		return
 	}
-	result := sdkobs.ResultOK
-	errorClass := ""
-	if err != nil {
-		result = sdkobs.ResultError
-		code := grpcstatus.Code(err)
-		if code != codes.OK && code != codes.Unknown {
-			errorClass = strings.ToLower(code.String())
-		} else {
-			errorClass = "error"
-		}
-	}
+	result, errorClass := sdkobs.RPCResult(err)
 	sdkobs.DurationHistogram(ctrlobs.MetricResourceAdmissionStageDuration.Name, ctrlobs.MetricResourceAdmissionStageDuration.Description).RecordDuration(ctx, time.Since(started),
 		attribute.String(sdkobs.AttrStage, stage),
 		attribute.String(sdkobs.AttrResult, result),

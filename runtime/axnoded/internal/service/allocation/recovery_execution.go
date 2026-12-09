@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/cofy-x/axern/runtime/axnoded/config"
 	apipb "github.com/cofy-x/axern/runtime/axnoded/internal/apipb/v1"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/contract"
@@ -24,7 +26,7 @@ func (h *Controller) markRecoveredTerminationLocked(id string, now time.Time) (b
 	var record *apipb.AllocationState
 	h.stateMu.RLock()
 	if state := h.allocationStates[id]; state != nil {
-		record = cloneAllocationRecord(state.record)
+		record = proto.CloneOf(state.record)
 	}
 	h.stateMu.RUnlock()
 	if record == nil {

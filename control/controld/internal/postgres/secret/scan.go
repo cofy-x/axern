@@ -40,11 +40,11 @@ func getRecordInNamespaceTx(ctx context.Context, q rowQuery, namespace, id strin
 	return secret, ciphertext, nil
 }
 
-func scanSecretMetadata(row interface{ Scan(...any) error }) (*secretv1.Secret, error) {
+func scanSecretMetadata(row pgx.Row) (*secretv1.Secret, error) {
 	return scanSecretMetadataWithCiphertext(row, nil)
 }
 
-func scanSecretMetadataWithCiphertext(row interface{ Scan(...any) error }, ciphertext *[]byte) (*secretv1.Secret, error) {
+func scanSecretMetadataWithCiphertext(row pgx.Row, ciphertext *[]byte) (*secretv1.Secret, error) {
 	var (
 		id         string
 		namespace  string

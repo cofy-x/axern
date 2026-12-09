@@ -99,7 +99,7 @@ func (s *Server) handleSession(parent context.Context, allocationID string, chan
 	}
 
 	var initialCols, initialRows uint32
-	termName := defaultTerminalName
+	termName := term.DefaultTerm
 	argv := []string{"/bin/sh"}
 	containerUser := ""
 	tty := true

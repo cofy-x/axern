@@ -21,7 +21,7 @@ func (s *Store) BatchReportAllocationCapabilityConditions(ctx context.Context, n
 	sort.Slice(ordered, func(i, j int) bool {
 		return strings.TrimSpace(ordered[i].GetAllocationID()) < strings.TrimSpace(ordered[j].GetAllocationID())
 	})
-	return s.withTx(ctx, func(tx pgx.Tx) error {
+	return s.db.WithTx(ctx, runTransaction, func(tx pgx.Tx) error {
 		for _, report := range ordered {
 			allocationID := strings.TrimSpace(report.GetAllocationID())
 			var admittedNodeID string

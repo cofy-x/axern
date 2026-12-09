@@ -12,6 +12,7 @@ import (
 	environmentv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/environment/v1"
 	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
 	workspacev1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/workspace/v1"
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -28,11 +29,7 @@ func runSelectSQL() string {
 		FROM runs r JOIN allocations a ON a.run_id = r.run_id`
 }
 
-type scanner interface {
-	Scan(dest ...any) error
-}
-
-func scanEnvironment(row scanner) (*environmentv1.Environment, error) {
+func scanEnvironment(row pgx.Row) (*environmentv1.Environment, error) {
 	var (
 		env                        environmentv1.Environment
 		specJSON, resolvedSpecJSON []byte
@@ -55,7 +52,7 @@ func scanEnvironment(row scanner) (*environmentv1.Environment, error) {
 	return &env, nil
 }
 
-func scanRun(row scanner) (*runv1.Run, error) {
+func scanRun(row pgx.Row) (*runv1.Run, error) {
 	var (
 		run                         runv1.Run
 		statusText                  string

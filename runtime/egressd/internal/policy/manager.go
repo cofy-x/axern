@@ -124,7 +124,7 @@ func (m *Manager) Prepare(ctx context.Context, allocationID string, sandboxIP st
 	defer m.mu.Unlock()
 	if existing, ok := m.records[key]; ok {
 		if equivalent(existing, record) {
-			return cloneRecord(existing), true, nil
+			return proto.CloneOf(existing), true, nil
 		}
 		return nil, false, fmt.Errorf("allocation %q is already prepared with different content", allocationID)
 	}
@@ -134,7 +134,7 @@ func (m *Manager) Prepare(ctx context.Context, allocationID string, sandboxIP st
 		}
 	}
 	next := cloneMap(m.records)
-	next[key] = cloneRecord(record)
+	next[key] = proto.CloneOf(record)
 	if err := m.executor.Reconcile(ctx, sortedRecords(next, "")); err != nil {
 		return nil, false, fmt.Errorf("apply egress enforcement: %w", err)
 	}
@@ -145,7 +145,7 @@ func (m *Manager) Prepare(ctx context.Context, allocationID string, sandboxIP st
 		return nil, false, err
 	}
 	m.records = next
-	return cloneRecord(record), false, nil
+	return proto.CloneOf(record), false, nil
 }
 
 func (m *Manager) Delete(ctx context.Context, allocationID string) (bool, error) {
@@ -178,7 +178,7 @@ func (m *Manager) Get(allocationID string) (*runtimeegressv1.PreparedEgressPolic
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	record, ok := m.records[Key{AllocationID: strings.TrimSpace(allocationID)}]
-	return cloneRecord(record), ok
+	return proto.CloneOf(record), ok
 }
 
 func (m *Manager) List(allocationID string) []*runtimeegressv1.PreparedEgressPolicy {
@@ -303,17 +303,10 @@ func keyOf(record *runtimeegressv1.PreparedEgressPolicy) Key {
 	return Key{AllocationID: record.GetAllocationID()}
 }
 
-func cloneRecord(record *runtimeegressv1.PreparedEgressPolicy) *runtimeegressv1.PreparedEgressPolicy {
-	if record == nil {
-		return nil
-	}
-	return proto.Clone(record).(*runtimeegressv1.PreparedEgressPolicy)
-}
-
 func cloneMap(records map[Key]*runtimeegressv1.PreparedEgressPolicy) map[Key]*runtimeegressv1.PreparedEgressPolicy {
 	out := make(map[Key]*runtimeegressv1.PreparedEgressPolicy, len(records))
 	for key, record := range records {
-		out[key] = cloneRecord(record)
+		out[key] = proto.CloneOf(record)
 	}
 	return out
 }
@@ -322,7 +315,7 @@ func sortedRecords(records map[Key]*runtimeegressv1.PreparedEgressPolicy, alloca
 	out := make([]*runtimeegressv1.PreparedEgressPolicy, 0, len(records))
 	for key, record := range records {
 		if allocationID == "" || key.AllocationID == allocationID {
-			out = append(out, cloneRecord(record))
+			out = append(out, proto.CloneOf(record))
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].GetAllocationID() < out[j].GetAllocationID() })

@@ -34,13 +34,6 @@ type Bridge struct {
 	operationTimeout    time.Duration
 }
 
-func cloneOCIImageDescriptor(in *environmentv1.OciImageDescriptor) *environmentv1.OciImageDescriptor {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*environmentv1.OciImageDescriptor)
-}
-
 type Config struct {
 	CreateTimeout       time.Duration
 	OperationTimeout    time.Duration
@@ -87,7 +80,7 @@ func (b *Bridge) CreateAllocation(ctx context.Context, target string, run *runv1
 		return nil, formatCreateAllocationError(err)
 	}
 	recordNodeLifecycleRPCStage(ctx, nodeLifecycleOperationCreateAllocation, nodeLifecycleStageNodeCreateRPC, stageStarted, nil)
-	return cloneCapabilityConditionSet(resp.GetCapabilityVerification()), nil
+	return proto.CloneOf(resp.GetCapabilityVerification()), nil
 }
 
 func (b *Bridge) DeleteAllocation(ctx context.Context, target, allocationID string, nodeID string, outputSealing *allocationkernel.OutputSealing, snapshot *allocationkernel.RootfsSnapshotSealing, workspace *privatenodev1.WorkspaceBinding) (*allocationkernel.ReleaseResult, error) {
@@ -158,7 +151,7 @@ func (b *Bridge) DeleteAllocation(ctx context.Context, target, allocationID stri
 	}
 	if result := resp.GetRootfsSnapshot(); result != nil {
 		release.RootfsSnapshot = &allocationkernel.RootfsSnapshotResult{
-			ImageRef: result.GetImageRef(), ImageDescriptor: cloneOCIImageDescriptor(result.GetImageDescriptor()),
+			ImageRef: result.GetImageRef(), ImageDescriptor: proto.CloneOf(result.GetImageDescriptor()),
 			PlatformOS: result.GetPlatformOS(), PlatformArch: result.GetPlatformArch(), PlatformVariant: result.GetPlatformVariant(),
 		}
 	}
@@ -201,29 +194,13 @@ func recordNodeLifecycleRPCStage(ctx context.Context, operation, stage string, s
 	if started.IsZero() {
 		return
 	}
-	result := sdkobs.ResultOK
-	errorClass := ""
-	if err != nil {
-		result = sdkobs.ResultError
-		errorClass = nodeLifecycleErrorClass(err)
-	}
+	result, errorClass := sdkobs.RPCResult(err)
 	sdkobs.DurationHistogram(ctrlobs.MetricNodeLifecycleRPCDuration.Name, ctrlobs.MetricNodeLifecycleRPCDuration.Description).RecordDuration(ctx, time.Since(started),
 		attribute.String(sdkobs.AttrOperation, operation),
 		attribute.String(sdkobs.AttrStage, stage),
 		attribute.String(sdkobs.AttrResult, result),
 		attribute.String(sdkobs.AttrErrorClass, errorClass),
 	)
-}
-
-func nodeLifecycleErrorClass(err error) string {
-	if err == nil {
-		return ""
-	}
-	code := grpcstatus.Code(err)
-	if code != codes.OK && code != codes.Unknown {
-		return strings.ToLower(code.String())
-	}
-	return "error"
 }
 
 func workspaceCleanupReceipt(binding *privatenodev1.WorkspaceBinding, allocationID string) *privatenodev1.WorkspaceCleanupReceipt {

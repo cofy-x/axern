@@ -186,7 +186,7 @@ func TestNodeLifecycleCreateAllocationBridgesRequest(t *testing.T) {
 	}
 	server := NewNodeLifecycleServer(fakeService, "node-a")
 
-	resp, err := server.LaunchAllocation(context.Background(), &nodelifecyclev1.CreateAllocationRequest{
+	req := &nodelifecyclev1.CreateAllocationRequest{
 		AllocationID:             "alloc-123",
 		NodeID:                   "node-a",
 		ExecutionLeaseTtlSeconds: 30,
@@ -217,7 +217,8 @@ func TestNodeLifecycleCreateAllocationBridgesRequest(t *testing.T) {
 				Path: "/tmp/output.patch", Format: commonv1.DeclaredOutputFormat_DECLARED_OUTPUT_FORMAT_FILE, MediaType: "text/x-diff",
 			}},
 		},
-	})
+	}
+	resp, err := server.LaunchAllocation(context.Background(), req)
 	if err != nil {
 		t.Fatalf("LaunchAllocation() error = %v", err)
 	}
@@ -227,6 +228,10 @@ func TestNodeLifecycleCreateAllocationBridgesRequest(t *testing.T) {
 	if len(fakeService.startRequests) != 1 {
 		t.Fatalf("start request count = %d, want 1", len(fakeService.startRequests))
 	}
+	// A caller may reuse its request after the launch has been accepted.
+	req.Config.Resources.Requests.CpuMilli = 1
+	req.Config.ExecutionProfile.Baseline.NoFileLimit = 1
+	req.Config.Network.GetEgressPolicy().GetDnsDeny().DeniedDomains[0] = "changed.example"
 	startReq := fakeService.startRequests[0]
 	if startReq.GetAllocationID() != "alloc-123" {
 		t.Fatalf("container id = %q, want alloc-123", startReq.GetAllocationID())

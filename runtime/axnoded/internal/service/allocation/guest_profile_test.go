@@ -80,7 +80,7 @@ func TestGuestProcessProfileVerifiedRejectsUnobservedAuthority(t *testing.T) {
 				}
 				require.NoError(t, store.PutRecord(config.AllocationStateBucket, id, record))
 				fixture.controller.stateMu.Lock()
-				fixture.controller.allocationStates[id].record = cloneAllocationRecord(record)
+				fixture.controller.allocationStates[id].record = proto.CloneOf(record)
 				fixture.controller.stateMu.Unlock()
 			case "terminated":
 				require.NoError(t, fixture.controller.MarkTerminationIntent(id, commonv1.WorkloadDiagnosticCode_WORKLOAD_DIAGNOSTIC_CODE_EXECUTION_LEASE_EXPIRED, "execution authority expired"))
@@ -95,7 +95,7 @@ func TestGuestProcessProfileVerifiedRejectsUnobservedAuthority(t *testing.T) {
 			require.False(t, fixture.controller.GuestProcessProfileVerified(id))
 			require.True(t, proto.Equal(before, readGuestProfileRecord(t, store, id)), "rejected observation changed durable ownership")
 			fixture.controller.stateMu.RLock()
-			inMemory := cloneAllocationRecord(fixture.controller.allocationStates[id].record)
+			inMemory := proto.CloneOf(fixture.controller.allocationStates[id].record)
 			fixture.controller.stateMu.RUnlock()
 			require.True(t, proto.Equal(before, inMemory), "rejected observation changed in-memory ownership")
 		})
@@ -130,7 +130,7 @@ func TestGuestProcessProfileVerifiedPersistenceFailureKeepsPriorState(t *testing
 	require.False(t, fixture.controller.GuestProcessProfileVerified(id))
 	require.True(t, proto.Equal(before, readGuestProfileRecord(t, store, id)))
 	fixture.controller.stateMu.RLock()
-	inMemory := cloneAllocationRecord(fixture.controller.allocationStates[id].record)
+	inMemory := proto.CloneOf(fixture.controller.allocationStates[id].record)
 	fixture.controller.stateMu.RUnlock()
 	require.True(t, proto.Equal(before, inMemory), "failed persistence published an uncommitted observation")
 }

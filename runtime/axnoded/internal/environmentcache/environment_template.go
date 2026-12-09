@@ -3,7 +3,6 @@ package environmentcache
 import (
 	api "github.com/cofy-x/axern/runtime/axnoded/internal/apipb/v1"
 	runtimeoci "github.com/cofy-x/axern/runtime/axnoded/internal/runtime/oci"
-	environmentv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/environment/v1"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -65,17 +64,10 @@ func (environment *PreparedEnvironment) ResolvedEnvironment() *api.ResolvedEnvir
 		Cwd:              environment.Cwd,
 		PrimaryUser:      proto.CloneOf(environment.PrimaryUser),
 		Mounts:           cloneMounts(environment.Mounts),
-		ExecutionProfile: cloneOciExecutionProfile(environment.ExecutionProfile),
+		ExecutionProfile: proto.CloneOf(environment.ExecutionProfile),
 	}
 }
 
 func (environment *PreparedEnvironment) MatchesResolvedEnvironment(fr *api.ResolvedEnvironment) bool {
 	return preparedEnvironmentMatchesResolvedSpec(environment, fr)
-}
-
-func cloneOciExecutionProfile(in *environmentv1.OciExecutionProfile) *environmentv1.OciExecutionProfile {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*environmentv1.OciExecutionProfile)
 }

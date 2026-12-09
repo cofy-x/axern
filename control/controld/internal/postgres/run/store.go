@@ -14,6 +14,8 @@ import (
 )
 
 const (
+	runTransaction = "run kernel tx"
+
 	accessGrantChangeChannel = "axern_allocation_access_grant_changes"
 	runChangeChannel         = "axern_run_changes"
 

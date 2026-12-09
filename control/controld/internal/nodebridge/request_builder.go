@@ -55,14 +55,14 @@ func buildResolvedExecutionConfig(params createAllocationRequestParams) *private
 		ExtensionCapabilityRequirements: cloneExtensionCapabilityRequirements(cfg.GetExtensionCapabilityRequirements()),
 		LocalityKey:                     firstNonEmpty(params.Environment.GetID(), resolvedSpec.GetImageDescriptor().GetDigest()),
 		RootfsReadonly:                  resolvedSpec.GetRootfsReadonly(),
-		Network:                         cloneNetworkSpec(cfg.GetNetwork()),
+		Network:                         proto.CloneOf(cfg.GetNetwork()),
 		SecretEnv:                       cloneResolvedSecretEnvVars(params.ResolvedSecrets.EnvSecrets),
 		SecretFiles:                     cloneResolvedSecretFiles(params.ResolvedSecrets.FileSecrets),
-		ExecutionProfile:                cloneOciExecutionProfile(resolvedSpec.GetExecutionProfile()),
+		ExecutionProfile:                proto.CloneOf(resolvedSpec.GetExecutionProfile()),
 		ImageMounts:                     cloneImageMounts(cfg.GetImageMounts()),
 		CapabilityRequirements:          cloneCapabilityRequirements(params.CapabilityRequirements),
 		DeclaredOutputs:                 cloneDeclaredOutputs(cfg.GetDeclaredOutputs()),
-		RootfsSnapshot:                  cloneRootfsSnapshot(cfg.GetRootfsSnapshot()),
+		RootfsSnapshot:                  proto.CloneOf(cfg.GetRootfsSnapshot()),
 	}
 	if strings.TrimSpace(params.ResolvedSecrets.DockerConfigJSON) != "" {
 		out.RegistryCredential = &privatenodev1.RegistryCredential{DockerConfigJson: params.ResolvedSecrets.DockerConfigJSON}
@@ -79,13 +79,6 @@ func buildResolvedExecutionConfig(params createAllocationRequestParams) *private
 		})
 	}
 	return out
-}
-
-func cloneRootfsSnapshot(in *commonv1.RootfsSnapshot) *commonv1.RootfsSnapshot {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*commonv1.RootfsSnapshot)
 }
 
 func cloneDeclaredOutputs(in []*commonv1.DeclaredOutput) []*commonv1.DeclaredOutput {

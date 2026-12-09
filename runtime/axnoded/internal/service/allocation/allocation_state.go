@@ -4,11 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	nodelifecyclev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/node/lifecycle/v1"
 	"math"
 	"sort"
 	"strings"
 	"time"
+
+	nodelifecyclev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/node/lifecycle/v1"
 
 	capabilitycontract "github.com/cofy-x/axern/lib/go/nodecapability"
 	"github.com/cofy-x/axern/runtime/axnoded/config"
@@ -41,13 +42,6 @@ func (h *Controller) stateLocked(allocationID string) *allocationState {
 		h.allocationStates[allocationID] = state
 	}
 	return state
-}
-
-func cloneAllocationRecord(record *apipb.AllocationState) *apipb.AllocationState {
-	if record == nil {
-		return nil
-	}
-	return proto.Clone(record).(*apipb.AllocationState)
 }
 
 func allocationRecordEmpty(record *apipb.AllocationState) bool {
@@ -160,7 +154,7 @@ func (h *Controller) StoreAllocationIntent(allocationID, nodeID, requestDigest s
 	desired := &apipb.AllocationState{AllocationID: allocationID}
 	h.stateMu.RLock()
 	if current := h.allocationStates[allocationID]; current != nil {
-		desired = cloneAllocationRecord(current.record)
+		desired = proto.CloneOf(current.record)
 	}
 	h.stateMu.RUnlock()
 	if err := rejectTerminatedActivation(desired); err != nil {
@@ -245,7 +239,7 @@ func (h *Controller) RenewExecutionLeases(ttls map[string]time.Duration, receive
 			unlock()
 			continue
 		}
-		desired := cloneAllocationRecord(state.record)
+		desired := proto.CloneOf(state.record)
 		h.stateMu.RUnlock()
 		currentDeadline := desired.GetExecutionLeaseExpiresAtUnixNano()
 		if desired.GetTerminationDiagnosticCode() != commonv1.WorkloadDiagnosticCode_WORKLOAD_DIAGNOSTIC_CODE_UNSPECIFIED || currentDeadline <= receivedAt.UnixNano() || expiresAt <= currentDeadline {
@@ -307,7 +301,7 @@ func (h *Controller) markTerminationIntentWithLifecycleHeld(allocationID string,
 		h.stateMu.RUnlock()
 		return fmt.Errorf("allocation %q has no durable recovery record", allocationID)
 	}
-	desired := cloneAllocationRecord(state.record)
+	desired := proto.CloneOf(state.record)
 	h.stateMu.RUnlock()
 	return h.markTerminationIntentLocked(desired, diagnosticCode, message)
 }
@@ -324,7 +318,7 @@ func (h *Controller) markExpiredExecutionLeaseLocked(allocationID string, now ti
 		h.stateMu.RUnlock()
 		return false, nil
 	}
-	desired := cloneAllocationRecord(state.record)
+	desired := proto.CloneOf(state.record)
 	h.stateMu.RUnlock()
 	return true, h.markTerminationIntentLocked(desired, commonv1.WorkloadDiagnosticCode_WORKLOAD_DIAGNOSTIC_CODE_EXECUTION_LEASE_EXPIRED, "allocation execution lease expired")
 }
@@ -485,7 +479,7 @@ func (h *Controller) MergeCapabilityReconcile(allocationID string) error {
 		h.stateMu.RUnlock()
 		return fmt.Errorf("allocation %q has no durable state", allocationID)
 	}
-	desired := cloneAllocationRecord(current.record)
+	desired := proto.CloneOf(current.record)
 	h.stateMu.RUnlock()
 	// Preparation is checked synchronously by the pre-activation gate. A
 	// create intent is not a live enforcement subject, and persisting audit
@@ -536,7 +530,7 @@ func (h *Controller) AckCapabilityReconcile(allocationID string, processedSequen
 		h.stateMu.RUnlock()
 		return nil
 	}
-	desired := cloneAllocationRecord(current.record)
+	desired := proto.CloneOf(current.record)
 	h.stateMu.RUnlock()
 	reconcile := desired.GetCapabilityReconcile()
 	if reconcile == nil {
@@ -590,7 +584,7 @@ func (h *Controller) beginCapabilityTerminationLocked(allocationID string, cause
 		h.stateMu.RUnlock()
 		return fmt.Errorf("allocation %q has no durable state", allocationID)
 	}
-	desired := cloneAllocationRecord(current.record)
+	desired := proto.CloneOf(current.record)
 	h.stateMu.RUnlock()
 	if desired.GetEnforcementManifest() == nil {
 		return fmt.Errorf("allocation %q has not crossed launch verification: %w", allocationID, errord.ErrFailedPrecondition)
@@ -637,7 +631,7 @@ func (h *Controller) StoreVerifiedEnforcementManifest(allocationID string, manif
 		h.stateMu.RUnlock()
 		return fmt.Errorf("allocation %q has no durable state", allocationID)
 	}
-	desired := cloneAllocationRecord(current.record)
+	desired := proto.CloneOf(current.record)
 	h.stateMu.RUnlock()
 	if err := rejectTerminatedActivation(desired); err != nil {
 		return err
@@ -677,7 +671,7 @@ func (h *Controller) StoreGuestProcessProfileVerified(allocationID string, manif
 	current := h.allocationStates[allocationID]
 	var desired *apipb.AllocationState
 	if current != nil {
-		desired = cloneAllocationRecord(current.record)
+		desired = proto.CloneOf(current.record)
 	}
 	h.stateMu.RUnlock()
 	if desired == nil || allocationID == "" || desired.GetAllocationID() != allocationID {
@@ -931,7 +925,7 @@ func (h *Controller) rememberContainerRuntime(allocationID string, runtime *envi
 	if current == nil {
 		desired = &apipb.AllocationState{AllocationID: allocationID}
 	} else {
-		desired = cloneAllocationRecord(current.record)
+		desired = proto.CloneOf(current.record)
 	}
 	h.stateMu.RUnlock()
 	desired.Environment = proto.Clone(runtime.ResolvedEnvironment()).(*apipb.ResolvedEnvironment)
@@ -982,7 +976,7 @@ func (h *Controller) forgetImageMountRoots(allocationID string) {
 		h.stateMu.RUnlock()
 		return
 	}
-	desired := cloneAllocationRecord(state.record)
+	desired := proto.CloneOf(state.record)
 	roots := append([]*environmentcache.RootFS(nil), state.imageMountRoots...)
 	committed := state.runtime != nil
 	h.stateMu.RUnlock()
@@ -1109,7 +1103,7 @@ func (h *Controller) loadAllocationStates(runtimeInventory map[string]struct{}) 
 }
 
 func (h *Controller) restoreAllocationState(record *apipb.AllocationState) (*allocationState, error) {
-	state := &allocationState{record: cloneAllocationRecord(record)}
+	state := &allocationState{record: proto.CloneOf(record)}
 	var recoveryErr error
 	if err := h.restoreWorkspace(record); err != nil {
 		return state, fmt.Errorf("verify retained Workspace: %w", err)

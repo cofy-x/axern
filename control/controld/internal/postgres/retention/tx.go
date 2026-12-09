@@ -16,18 +16,3 @@ func (s *PGStore) tryAdvisoryLock(ctx context.Context, tx pgx.Tx) (bool, error) 
 	}
 	return locked, nil
 }
-
-func (s *PGStore) withTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
-	tx, err := s.db.Pool().Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin retention tx: %w", err)
-	}
-	defer tx.Rollback(ctx)
-	if err := fn(tx); err != nil {
-		return err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit retention tx: %w", err)
-	}
-	return nil
-}

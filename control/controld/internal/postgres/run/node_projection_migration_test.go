@@ -2,12 +2,15 @@ package pgrun
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"testing"
 
+	adminkernel "github.com/cofy-x/axern/control/controld/internal/kernel/admin"
 	nodekernel "github.com/cofy-x/axern/control/controld/internal/kernel/node"
 	placementkernel "github.com/cofy-x/axern/control/controld/internal/kernel/placement"
 	"github.com/cofy-x/axern/control/controld/internal/placement"
+	pgadmin "github.com/cofy-x/axern/control/controld/internal/postgres/admin"
 	pgnodes "github.com/cofy-x/axern/control/controld/internal/postgres/nodes"
 	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
 	"google.golang.org/protobuf/proto"
@@ -70,5 +73,31 @@ func TestRefreshNodeProjectionPreservesWorkspaceAndExecutionAuthority(t *testing
 	w, err := f.workspaces.GetWorkspace(f.ctx, f.workspace.GetID())
 	if err != nil || w.GetAttachedAllocationID() != run.GetAllocationID() || w.GetGeneration() != 1 || w.GetCapacityBytes() != f.workspace.GetCapacityBytes() {
 		t.Fatalf("projection refresh changed Workspace ownership: workspace=%v error=%v", w, err)
+	}
+}
+
+func TestNodeReadersPreserveStoredFieldsAndAdminPresentation(t *testing.T) {
+	db := newEnvironmentTestDB(t)
+	ctx := context.Background()
+	_, err := db.Pool().Exec(ctx, `
+		INSERT INTO nodes(node_id, node_target, enrollment_token_hash, admitted_at, lifecycle_status, retired_at, retired_reason)
+		VALUES ('a', '', repeat('0',64), now(), 'active', NULL, ''),
+		       ('b', '', repeat('0',64), now(), 'retired', now(), '  maintenance  ')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := pgnodes.NewPGStore(db).Load(ctx)
+	if err != nil || len(records) != 2 {
+		t.Fatalf("load records = %v, error = %v", records, err)
+	}
+	if node := records[0]; node.NodeID != "a" || node.Summary != nil || !node.LastHeartbeatAt.IsZero() || !node.RetiredAt.IsZero() {
+		t.Fatalf("fresh admission = %+v", node)
+	}
+	if node := records[1]; node.NodeID != "b" || node.RetiredAt.IsZero() || node.RetiredReason != "  maintenance  " {
+		t.Fatalf("retired node = %+v", node)
+	}
+	retired, err := pgadmin.NewStore(db).ListNodes(ctx, adminkernel.NodeListFilter{Lifecycle: nodekernel.LifecycleRetired})
+	if err != nil || len(retired) != 1 || retired[0].NodeID != "b" || retired[0].RetiredReason != "maintenance" {
+		t.Fatalf("operator view = %+v, error = %v", retired, err)
 	}
 }

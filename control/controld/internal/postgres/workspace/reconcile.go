@@ -13,7 +13,7 @@ import (
 
 func (s *Store) ClaimWorkspaceReconcile(ctx context.Context, owner string, now time.Time) (*workspacekernel.ReconcileItem, error) {
 	var item *workspacekernel.ReconcileItem
-	err := s.withTx(ctx, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, s.db.Pool(), func(tx pgx.Tx) error {
 		r, err := scan(tx.QueryRow(ctx, selectSQL+` WHERE w.status<>'WORKSPACE_STATUS_DELETED' AND w.next_reconcile_at<=$1 AND (w.claim_owner='' OR w.claim_expires_at<=$1) ORDER BY w.next_reconcile_at,w.workspace_id LIMIT 1 FOR UPDATE OF w SKIP LOCKED`, now))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -31,7 +31,7 @@ func (s *Store) ClaimWorkspaceReconcile(ctx context.Context, owner string, now t
 }
 
 func (s *Store) CompleteWorkspaceReconcile(ctx context.Context, item *workspacekernel.ReconcileItem, identity string, usedBytes, usedInodes int64, operationErr error, now time.Time) error {
-	return s.withTx(ctx, func(tx pgx.Tx) error {
+	return pgx.BeginFunc(ctx, s.db.Pool(), func(tx pgx.Tx) error {
 		var state, claimOwner, currentIdentity string
 		var expires *time.Time
 		if err := tx.QueryRow(ctx, `SELECT status,claim_owner,storage_identity,claim_expires_at FROM workspaces WHERE workspace_id=$1 FOR UPDATE`, item.Record.Workspace.GetID()).Scan(&state, &claimOwner, &currentIdentity, &expires); err != nil {

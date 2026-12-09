@@ -5,13 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math"
 	"strings"
 	"time"
 
 	accesskernel "github.com/cofy-x/axern/control/controld/internal/kernel/access"
-	"github.com/cofy-x/axern/control/controld/internal/kernel/pagecursor"
 	workspacekernel "github.com/cofy-x/axern/control/controld/internal/kernel/workspace"
 	"github.com/cofy-x/axern/control/controld/internal/postgres"
 	pgaccess "github.com/cofy-x/axern/control/controld/internal/postgres/access"
@@ -39,9 +37,7 @@ const selectSQL = `SELECT w.workspace_id,w.namespace,w.node_id,w.status,w.capaci
 	w.generation,COALESCE(w.attached_allocation_id,''),w.used_bytes,w.used_inodes,w.message,w.labels,w.created_at,w.updated_at,
 	w.storage_root_identity,w.storage_identity,n.node_target FROM workspaces w JOIN nodes n ON n.node_id=w.node_id`
 
-type scanner interface{ Scan(...any) error }
-
-func scan(row scanner) (*workspacekernel.Record, error) {
+func scan(row pgx.Row) (*workspacekernel.Record, error) {
 	r := &workspacekernel.Record{Workspace: &workspacev1.Workspace{}}
 	w := r.Workspace
 	var statusText string
@@ -57,18 +53,6 @@ func scan(row scanner) (*workspacekernel.Record, error) {
 	w.CreatedAt = timestamppb.New(created)
 	w.UpdatedAt = timestamppb.New(updated)
 	return r, nil
-}
-
-func (s *Store) withTx(ctx context.Context, fn func(pgx.Tx) error) error {
-	tx, err := s.db.Pool().Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if err := fn(tx); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
 }
 
 func (s *Store) CreateWorkspace(ctx context.Context, req *workspacev1.CreateWorkspaceRequest, now time.Time) (*workspacev1.Workspace, error) {
@@ -88,7 +72,7 @@ func (s *Store) CreateWorkspace(ctx context.Context, req *workspacev1.CreateWork
 	}
 	started := time.Now()
 	var out *workspacev1.Workspace
-	err := s.withTx(ctx, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, s.db.Pool(), func(tx pgx.Tx) error {
 		if _, err := pgnamespace.LockQuotaRows(ctx, tx, namespace); err != nil {
 			return err
 		}
@@ -170,10 +154,15 @@ func (s *Store) CreateWorkspace(ctx context.Context, req *workspacev1.CreateWork
 }
 
 func (s *Store) GetWorkspace(ctx context.Context, id string) (*workspacev1.Workspace, error) {
-	r, err := scan(s.db.Pool().QueryRow(ctx, selectSQL+` WHERE w.workspace_id=$1`, strings.TrimSpace(id)))
+	workspace, err := scanWorkspace(s.db.Pool().QueryRow(ctx, selectSQL+` WHERE w.workspace_id=$1`, strings.TrimSpace(id)))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, grpcstatus.Error(codes.NotFound, "Workspace not found")
 	}
+	return workspace, err
+}
+
+func scanWorkspace(row pgx.Row) (*workspacev1.Workspace, error) {
+	r, err := scan(row)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +170,7 @@ func (s *Store) GetWorkspace(ctx context.Context, id string) (*workspacev1.Works
 }
 
 func (s *Store) ListWorkspaces(ctx context.Context, req *workspacev1.ListWorkspacesRequest) ([]*workspacev1.Workspace, string, error) {
-	cursor, err := pagecursor.Decode(req.GetCursor())
+	page, err := postgres.NewListPage(req, "w.created_at", "w.workspace_id")
 	if err != nil {
 		return nil, "", err
 	}
@@ -189,45 +178,20 @@ func (s *Store) ListWorkspaces(ctx context.Context, req *workspacev1.ListWorkspa
 	if namespace == "" {
 		namespace = "default"
 	}
-	query := selectSQL + ` WHERE w.namespace=$1`
-	args := []any{namespace}
-	if !cursor.CreatedAt.IsZero() {
-		query += ` AND (w.created_at,w.workspace_id)<($2,$3)`
-		args = append(args, cursor.CreatedAt, cursor.ID)
-	}
-	size := pagecursor.PageSize(req.GetPageSize())
-	query += fmt.Sprintf(` ORDER BY w.created_at DESC,w.workspace_id DESC LIMIT $%d`, len(args)+1)
-	args = append(args, size+1)
-	rows, err := s.db.Pool().Query(ctx, query, args...)
+	query := selectSQL + ` WHERE w.namespace=@namespace`
+	page.Args["namespace"] = namespace
+	rows, err := s.db.Pool().Query(ctx, query+page.Clause, page.Args)
 	if err != nil {
 		return nil, "", err
 	}
-	defer rows.Close()
-	out := []*workspacev1.Workspace{}
-	for rows.Next() {
-		r, err := scan(rows)
-		if err != nil {
-			return nil, "", err
-		}
-		out = append(out, r.Workspace)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, "", err
-	}
-	next := ""
-	if len(out) > size {
-		out = out[:size]
-		last := out[len(out)-1]
-		next = pagecursor.Encode(last.GetCreatedAt().AsTime(), last.GetID())
-	}
-	return out, next, nil
+	return postgres.CollectPage(page, rows, scanWorkspace)
 }
 
 func (s *Store) DeleteWorkspace(ctx context.Context, id string, now time.Time) (*workspacev1.Workspace, error) {
 	id = strings.TrimSpace(id)
 	var out *workspacev1.Workspace
 	started := time.Now()
-	err := s.withTx(ctx, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, s.db.Pool(), func(tx pgx.Tx) error {
 		var namespace, nodeID string
 		if err := tx.QueryRow(ctx, `SELECT namespace,node_id FROM workspaces WHERE workspace_id=$1`, strings.TrimSpace(id)).Scan(&namespace, &nodeID); errors.Is(err, pgx.ErrNoRows) {
 			return grpcstatus.Error(codes.NotFound, "Workspace not found")

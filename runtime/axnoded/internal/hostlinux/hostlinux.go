@@ -282,13 +282,6 @@ func ReadCgroupMemoryBreakdown(cgroupPath string) (map[string]int64, error) {
 	return values, nil
 }
 
-func cloneResource(resource *runtimeapi.LinuxContainerResources) *runtimeapi.LinuxContainerResources {
-	if resource == nil {
-		return nil
-	}
-	return proto.Clone(resource).(*runtimeapi.LinuxContainerResources)
-}
-
 func hasCPUResource(resource *runtimeapi.LinuxContainerResources) bool {
 	return resource != nil && (resource.CpuShares > 0 || resource.CpuQuota > 0 || resource.CpuPeriod > 0 || resource.CpusetCpus != "" || resource.CpusetMems != "")
 }
@@ -320,7 +313,7 @@ func SanitizeResourceForDriver(driver os2.CgroupDriver, cgroupPath string, resou
 		return resource
 	}
 
-	sanitized := cloneResource(resource)
+	sanitized := proto.CloneOf(resource)
 	resourceDir := resourceDirForCgroupPath(cgroupPath)
 	// Required CPU controls must reach the writer unchanged. Missing delegated
 	// controllers are errors, not permission to discard an admitted CPU limit.

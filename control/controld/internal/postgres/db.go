@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -77,4 +78,20 @@ func (db *DB) Pool() *pgxpool.Pool {
 		return nil
 	}
 	return db.pool
+}
+
+// WithTx labels begin and commit failures and returns the callback's error unchanged.
+func (db *DB) WithTx(ctx context.Context, name string, fn func(pgx.Tx) error) error {
+	tx, err := db.Pool().Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin %s: %w", name, err)
+	}
+	defer tx.Rollback(ctx)
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit %s: %w", name, err)
+	}
+	return nil
 }

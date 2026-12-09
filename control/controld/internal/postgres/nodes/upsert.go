@@ -10,7 +10,6 @@ import (
 
 	nodekernel "github.com/cofy-x/axern/control/controld/internal/kernel/node"
 	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
-	capabilityv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/capability/v1"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -85,7 +84,7 @@ func (s *PGStore) upsert(ctx context.Context, params nodeUpsertParams) (*nodeker
 		}
 		for _, transition := range transitions {
 			reportedTransitions = append(reportedTransitions, nodekernel.CapabilityChange{
-				Key:        capabilityKeyClone(transition.key),
+				Key:        proto.CloneOf(transition.key),
 				NewState:   transition.newState,
 				ReasonCode: transition.reasonCode,
 			})
@@ -104,9 +103,9 @@ func (s *PGStore) upsert(ctx context.Context, params nodeUpsertParams) (*nodeker
 		}
 	}
 
-	record, err := loadNodeRecord(ctx, tx, nodeID)
+	record, err := ScanRecord(tx.QueryRow(ctx, RecordSelect+` WHERE n.node_id = $1`, nodeID))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("load node record: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("commit node tx: %w", err)
@@ -144,11 +143,4 @@ func validateSummaryPublication(summary *nodev1.NodeSummary, reportedAt time.Tim
 		return fmt.Errorf("capability snapshot was published after its enclosing node summary")
 	}
 	return nil
-}
-
-func capabilityKeyClone(key *capabilityv1.CapabilityKey) *capabilityv1.CapabilityKey {
-	if key == nil {
-		return nil
-	}
-	return proto.Clone(key).(*capabilityv1.CapabilityKey)
 }

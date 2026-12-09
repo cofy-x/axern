@@ -3,7 +3,6 @@ package controlplane
 import (
 	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/nodeinventory"
-	capabilityv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/capability/v1"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -12,7 +11,7 @@ import (
 func BuildNodeSummary(snapshot nodeinventory.NodeInventorySnapshot) *nodev1.NodeSummary {
 	summary := &nodev1.NodeSummary{
 		CollectedAt:      timestamppb.New(snapshot.Node.CollectedAt),
-		WorkspaceStorage: cloneWorkspaceStorage(snapshot.Node.WorkspaceStorage),
+		WorkspaceStorage: proto.CloneOf(snapshot.Node.WorkspaceStorage),
 		Pools: &nodev1.PoolsSummary{
 			RuntimeSlots: &nodev1.PoolState{
 				Using:       int32(snapshot.Pools.RuntimeSlots.Using),
@@ -67,7 +66,7 @@ func BuildNodeSummary(snapshot nodeinventory.NodeInventorySnapshot) *nodev1.Node
 		Locality:           make([]*nodev1.LocalitySummary, 0, len(snapshot.Heat.Locality)),
 		NodeState:          nodeStateFromString(snapshot.Node.State),
 		Labels:             cloneNodeLabels(snapshot.Node.Labels),
-		CapabilitySnapshot: cloneCapabilitySnapshot(snapshot.Node.CapabilitySnapshot),
+		CapabilitySnapshot: proto.CloneOf(snapshot.Node.CapabilitySnapshot),
 		Capacity: &commonv1.ResourceQuantity{
 			CpuMilli: snapshot.Node.Capacity.CpuMilli, MemoryBytes: snapshot.Node.Capacity.MemoryBytes,
 			EphemeralStorageBytes: snapshot.Node.Capacity.EphemeralStorageBytes,
@@ -135,13 +134,6 @@ func memoryBudgetModeToProto(mode string) nodev1.NodeMemoryBudgetMode {
 	}
 }
 
-func cloneCapabilitySnapshot(in *capabilityv1.CapabilitySnapshot) *capabilityv1.CapabilitySnapshot {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*capabilityv1.CapabilitySnapshot)
-}
-
 func nodeStateFromString(state string) nodev1.NodeState {
 	switch state {
 	case "ready":
@@ -205,11 +197,4 @@ func mountTypeToProto(mountType string) nodev1.MountType {
 	default:
 		return nodev1.MountType_MOUNT_TYPE_UNSPECIFIED
 	}
-}
-
-func cloneWorkspaceStorage(in *nodev1.WorkspaceStorage) *nodev1.WorkspaceStorage {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*nodev1.WorkspaceStorage)
 }

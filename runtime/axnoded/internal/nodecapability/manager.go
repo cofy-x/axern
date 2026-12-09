@@ -511,7 +511,7 @@ func (m *Manager) publish(ctx context.Context, now time.Time) (*capabilityv1.Cap
 	m.publishMu.Lock()
 	defer m.publishMu.Unlock()
 	m.mu.Lock()
-	previous := cloneSnapshot(m.snapshot)
+	previous := proto.CloneOf(m.snapshot)
 	baseComplete := len(m.batchBySlot) == len(m.baseSlots)
 	base := make(map[string]*capabilityv1.CapabilityObservation, len(m.ownerByKey))
 	for _, batch := range m.batchBySlot {
@@ -584,7 +584,7 @@ func (m *Manager) publish(ctx context.Context, now time.Time) (*capabilityv1.Cap
 	}
 	m.snapshot = candidate
 	m.initialized = len(m.batchBySlot) == len(m.baseSlots) && len(all) == len(m.ownerByKey)
-	current := cloneSnapshot(candidate)
+	current := proto.CloneOf(candidate)
 	transitions := snapshotTransitions(previous, current)
 	handlers := append([]TransitionHandler(nil), m.transitionHandlers...)
 	metrics := m.metrics
@@ -848,7 +848,7 @@ func snapshotTransitions(previous, current *capabilityv1.CapabilitySnapshot) []*
 		if !changed {
 			continue
 		}
-		transitions = append(transitions, &Transition{Key: capabilitycontract.CloneKey(observation.GetKey()), Previous: cloneObservation(old[id]), Current: cloneObservation(observation)})
+		transitions = append(transitions, &Transition{Key: capabilitycontract.CloneKey(observation.GetKey()), Previous: proto.CloneOf(old[id]), Current: proto.CloneOf(observation)})
 	}
 	return transitions
 }
@@ -878,17 +878,10 @@ func firstError(errors ...error) error {
 	return nil
 }
 
-func cloneObservation(in *capabilityv1.CapabilityObservation) *capabilityv1.CapabilityObservation {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*capabilityv1.CapabilityObservation)
-}
-
 func cloneObservationMap(in map[string]*capabilityv1.CapabilityObservation) map[string]*capabilityv1.CapabilityObservation {
 	out := make(map[string]*capabilityv1.CapabilityObservation, len(in))
 	for key, observation := range in {
-		out[key] = cloneObservation(observation)
+		out[key] = proto.CloneOf(observation)
 	}
 	return out
 }
@@ -896,16 +889,9 @@ func cloneObservationMap(in map[string]*capabilityv1.CapabilityObservation) map[
 func cloneObservationValues(in map[string]*capabilityv1.CapabilityObservation) []*capabilityv1.CapabilityObservation {
 	out := make([]*capabilityv1.CapabilityObservation, 0, len(in))
 	for _, observation := range in {
-		out = append(out, cloneObservation(observation))
+		out = append(out, proto.CloneOf(observation))
 	}
 	return out
-}
-
-func cloneSnapshot(in *capabilityv1.CapabilitySnapshot) *capabilityv1.CapabilitySnapshot {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*capabilityv1.CapabilitySnapshot)
 }
 
 func cloneKeys(in []*capabilityv1.CapabilityKey) []*capabilityv1.CapabilityKey {

@@ -33,7 +33,7 @@ func (s *Store) ForceAllocationLifecycleRetry(ctx context.Context, req allocatio
 		return nil, err
 	}
 	var out *allocationkernel.LifecycleRetryItem
-	err = s.withTx(ctx, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.db.Pool(), func(tx pgx.Tx) error {
 		if _, err := lockLifecycleRetry(ctx, tx, req.AllocationID, now); err != nil {
 			return err
 		}
@@ -73,7 +73,7 @@ func (s *Store) FailAllocationLifecycleRetry(ctx context.Context, req allocation
 		return nil, err
 	}
 	var out *allocationkernel.LifecycleRetryItem
-	err = s.withTx(ctx, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.db.Pool(), func(tx pgx.Tx) error {
 		locked, err := lockLifecycleRetry(ctx, tx, req.AllocationID, now)
 		if err != nil {
 			return err
@@ -115,7 +115,7 @@ func (s *Store) ClearAllocationLifecycleRetry(ctx context.Context, req allocatio
 		return nil, err
 	}
 	var out *allocationkernel.LifecycleRetryItem
-	err = s.withTx(ctx, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.db.Pool(), func(tx pgx.Tx) error {
 		locked, err := lockLifecycleRetry(ctx, tx, req.AllocationID, now)
 		if err != nil {
 			return err
@@ -151,16 +151,4 @@ func (s *Store) ClearAllocationLifecycleRetry(ctx context.Context, req allocatio
 		return nil, err
 	}
 	return out, nil
-}
-
-func (s *Store) withTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
-	tx, err := s.db.Pool().Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	if err := fn(tx); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
 }

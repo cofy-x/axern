@@ -1,7 +1,6 @@
 package pgnodes
 
 import (
-	"context"
 	"fmt"
 	"time"
 
@@ -11,21 +10,23 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
-func loadNodeRecord(ctx context.Context, tx pgx.Tx, nodeID string) (*nodekernel.Record, error) {
+// RecordSelect and ScanRecord define the persisted Node projection used by
+// reporting, startup, operator reads and placement under a transaction lock.
+const RecordSelect = `
+		SELECT n.node_id, n.node_target, n.lifecycle_status, n.admitted_at, n.last_heartbeat_at,
+		       n.retired_at, n.retired_reason, s.summary
+		FROM nodes n
+		LEFT JOIN node_summaries s ON s.node_id = n.node_id`
+
+func ScanRecord(row pgx.Row) (*nodekernel.Record, error) {
 	var (
 		record          nodekernel.Record
 		summaryJSON     []byte
 		lastHeartbeatAt *time.Time
 		retiredAt       *time.Time
 	)
-	if err := tx.QueryRow(ctx, `
-		SELECT n.node_id, n.node_target, n.lifecycle_status, n.admitted_at, n.last_heartbeat_at,
-		       n.retired_at, n.retired_reason, s.summary
-		FROM nodes n
-		LEFT JOIN node_summaries s ON s.node_id = n.node_id
-		WHERE n.node_id = $1
-	`, nodeID).Scan(&record.NodeID, &record.NodeTarget, &record.Lifecycle, &record.AdmittedAt, &lastHeartbeatAt, &retiredAt, &record.RetiredReason, &summaryJSON); err != nil {
-		return nil, fmt.Errorf("load node record: %w", err)
+	if err := row.Scan(&record.NodeID, &record.NodeTarget, &record.Lifecycle, &record.AdmittedAt, &lastHeartbeatAt, &retiredAt, &record.RetiredReason, &summaryJSON); err != nil {
+		return nil, err
 	}
 	if lastHeartbeatAt != nil {
 		record.LastHeartbeatAt = *lastHeartbeatAt
@@ -40,21 +41,5 @@ func loadNodeRecord(ctx context.Context, tx pgx.Tx, nodeID string) (*nodekernel.
 			return nil, fmt.Errorf("unmarshal node summary: %w", err)
 		}
 	}
-	return cloneRecord(&record), nil
-}
-
-func cloneRecord(in *nodekernel.Record) *nodekernel.Record {
-	if in == nil {
-		return nil
-	}
-	return &nodekernel.Record{
-		NodeID:          in.NodeID,
-		NodeTarget:      in.NodeTarget,
-		Summary:         nodekernel.CloneNodeSummary(in.Summary),
-		Lifecycle:       in.Lifecycle,
-		AdmittedAt:      in.AdmittedAt,
-		LastHeartbeatAt: in.LastHeartbeatAt,
-		RetiredAt:       in.RetiredAt,
-		RetiredReason:   in.RetiredReason,
-	}
+	return &record, nil
 }

@@ -31,7 +31,7 @@ func (s *Store) CompleteAllocationRelease(ctx context.Context, allocationID, cla
 		snapshot = release.RootfsSnapshot
 		receipt = release.WorkspaceCleanup
 	}
-	return s.withTx(ctx, func(tx pgx.Tx) error {
+	return s.db.WithTx(ctx, runTransaction, func(tx pgx.Tx) error {
 		var stateText, runID, namespace, runStatus string
 		var configJSON, resolvedEnvironmentJSON, currentSnapshotJSON, workspaceJSON []byte
 		if err := tx.QueryRow(ctx, `
@@ -156,7 +156,7 @@ func (s *Store) CompleteAllocationRelease(ctx context.Context, allocationID, cla
 }
 
 func (s *Store) CompleteAllocationReleaseAcknowledgement(ctx context.Context, allocationID, claimOwner string, now time.Time) error {
-	return s.withTx(ctx, func(tx pgx.Tx) error {
+	return s.db.WithTx(ctx, runTransaction, func(tx pgx.Tx) error {
 		if err := pgallocation.RequireReconcileClaim(ctx, tx, allocationID, claimOwner, allocationkernel.ReconcileIntentEnsureAbsent, now); err != nil {
 			return err
 		}
@@ -183,7 +183,7 @@ func (s *Store) CompleteAllocationReleaseAcknowledgement(ctx context.Context, al
 }
 
 func (s *Store) MarkRootfsSnapshotFailed(ctx context.Context, allocationID, claimOwner, message string, now time.Time) error {
-	return s.withTx(ctx, func(tx pgx.Tx) error {
+	return s.db.WithTx(ctx, runTransaction, func(tx pgx.Tx) error {
 		if err := pgallocation.RequireReconcileClaim(ctx, tx, allocationID, claimOwner, allocationkernel.ReconcileIntentEnsureAbsent, now); err != nil {
 			return err
 		}
@@ -207,7 +207,7 @@ func (s *Store) MarkRootfsSnapshotFailed(ctx context.Context, allocationID, clai
 }
 
 func (s *Store) CompleteAllocationStart(ctx context.Context, allocationID, claimOwner string, conditions *capabilityv1.CapabilityConditionSet, now time.Time) error {
-	return s.withTx(ctx, func(tx pgx.Tx) error {
+	return s.db.WithTx(ctx, runTransaction, func(tx pgx.Tx) error {
 		// All lifecycle transactions lock the Allocation before its durable
 		// queue intent. This matches report, cancellation, and release paths and
 		// prevents a worker completion racing a terminal report from deadlocking.
@@ -243,7 +243,7 @@ func (s *Store) CompleteAllocationStart(ctx context.Context, allocationID, claim
 
 func (s *Store) LoadStartAllocation(ctx context.Context, allocationID string) (*runkernel.StartAllocation, error) {
 	var out *runkernel.StartAllocation
-	err := s.withTx(ctx, func(tx pgx.Tx) error {
+	err := s.db.WithTx(ctx, runTransaction, func(tx pgx.Tx) error {
 		run, err := s.runByAllocation(ctx, tx, allocationID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return grpcstatus.Errorf(codes.NotFound, "run allocation %q not found", allocationID)

@@ -110,6 +110,40 @@ func newWorkspaceFixture(t *testing.T) *workspaceFixture {
 	return &workspaceFixture{db: db, ctx: ctx, now: now, store: store, workspaces: workspaces, workspace: w, params: runkernel.AdmitRunParams{Namespace: "default", Environment: env, Config: config, WorkspaceID: w.GetID(), Candidates: []*placementkernel.Candidate{{Record: record, Evaluation: evaluation, BaseRequest: request, Request: request}}}}
 }
 
+func TestListWorkspacesPaginatesTiedCreationTimesInDefaultNamespace(t *testing.T) {
+	f := newWorkspaceFixture(t)
+	other, err := f.workspaces.CreateWorkspace(f.ctx, &workspacev1.CreateWorkspaceRequest{
+		NodeID: "workspace-node", CapacityBytes: 512, InodeLimit: 1,
+	}, f.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstID, secondID := f.workspace.GetID(), other.GetID()
+	// Admission accounts for time spent holding locks. Pin the persisted times
+	// to exercise the ID tie-breaker independently of transaction duration.
+	if _, err := f.db.Pool().Exec(f.ctx, `UPDATE workspaces SET created_at=$1 WHERE workspace_id IN ($2,$3)`, f.now, firstID, secondID); err != nil {
+		t.Fatal(err)
+	}
+	if firstID < secondID {
+		firstID, secondID = secondID, firstID
+	}
+	req := &workspacev1.ListWorkspacesRequest{PageSize: 1}
+	first, cursor, err := f.workspaces.ListWorkspaces(f.ctx, req)
+	if err != nil || len(first) != 1 || first[0].GetID() != firstID || cursor == "" {
+		t.Fatalf("first page = %v, cursor = %q, error = %v", first, cursor, err)
+	}
+	req.Cursor = cursor
+	second, cursor, err := f.workspaces.ListWorkspaces(f.ctx, req)
+	if err != nil || len(second) != 1 || second[0].GetID() != secondID || cursor != "" {
+		t.Fatalf("second page = %v, cursor = %q, error = %v", second, cursor, err)
+	}
+	req.Namespace, req.Cursor = "empty-namespace", ""
+	empty, cursor, err := f.workspaces.ListWorkspaces(f.ctx, req)
+	if err != nil || empty == nil || len(empty) != 0 || cursor != "" {
+		t.Fatalf("empty page = %v, cursor = %q, error = %v", empty, cursor, err)
+	}
+}
+
 func TestWorkspaceConcurrentAdmissionsAcquireExactlyOneWriter(t *testing.T) {
 	f := newWorkspaceFixture(t)
 	start := make(chan struct{})

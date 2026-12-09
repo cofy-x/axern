@@ -64,7 +64,7 @@ func (r *Registry) Report(nodeID string, nodeTarget string, summary *nodev1.Node
 
 	record := r.upsertLocked(nodeID, now)
 	record.NodeTarget = nodeTarget
-	record.Summary = CloneNodeSummary(summary)
+	record.Summary = proto.CloneOf(summary)
 	record.LastHeartbeatAt = now
 }
 
@@ -165,7 +165,7 @@ func (r *Registry) DebugNodes(now time.Time, heartbeatWindow, summaryWindow time
 			CollectedAt:      SummaryCollectedAt(record.Summary),
 			RetiredAt:        record.RetiredAt,
 			RetiredReason:    record.RetiredReason,
-			Summary:          CloneNodeSummary(record.Summary),
+			Summary:          proto.CloneOf(record.Summary),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -199,18 +199,11 @@ func cloneRecord(in *Record) *Record {
 	return &Record{
 		NodeID:          in.NodeID,
 		NodeTarget:      in.NodeTarget,
-		Summary:         CloneNodeSummary(in.Summary),
+		Summary:         proto.CloneOf(in.Summary),
 		Lifecycle:       in.Lifecycle,
 		AdmittedAt:      in.AdmittedAt,
 		LastHeartbeatAt: in.LastHeartbeatAt,
 		RetiredAt:       in.RetiredAt,
 		RetiredReason:   in.RetiredReason,
 	}
-}
-
-func CloneNodeSummary(in *nodev1.NodeSummary) *nodev1.NodeSummary {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*nodev1.NodeSummary)
 }

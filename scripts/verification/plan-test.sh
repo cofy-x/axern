@@ -17,8 +17,8 @@ assert_plan() {
 }
 
 assert_plan docs docs/architecture/runtime-architecture.md docs false
-assert_plan egress runtime/egressd/internal/enforcement/nft.go egressd true
-assert_plan axnoded-volume runtime/axnoded/internal/volume/store.go axnoded false
+assert_plan egress runtime/egressd/internal/enforcement/nft.go go-modules,egressd true
+assert_plan axnoded-volume runtime/axnoded/internal/volume/store.go go-modules,axnoded false
 assert_plan migration control/controld/internal/postgres/migrations/000005_example.sql go false
 assert_plan agent-dockerfile images/agents/Dockerfile agent-images false
 assert_plan agent-python images/agents/build.py agent-images false
@@ -78,7 +78,7 @@ for state in committed staged unstaged; do
   heavy="${work_dir}/deletion-${state}.github"
   bash "${fixture}/scripts/verification/plan.sh" --base "${base}" --plan --github-output "${heavy}" >"${output}"
   grep -Fx 'verification.paths=1' "${output}" >/dev/null
-  grep -Fx 'verification.fast=axnoded' "${output}" >/dev/null
+  grep -Fx 'verification.fast=go-modules,axnoded' "${output}" >/dev/null
   grep -Fx 'verification.network_policy_linux=true' "${output}" >/dev/null
   grep -Fx 'verification.release_contract=false' "${output}" >/dev/null
   grep -Fx 'network_policy_linux=true' "${heavy}" >/dev/null
@@ -141,11 +141,12 @@ make() { printf 'mock_make=%s\n' "$*"; }
 export -f make
 printf '%s\n' runtime/axnoded/internal/service/service.go >"${work_dir}/go.paths"
 "${PLAN}" --paths-file "${work_dir}/go.paths" >"${work_dir}/go.out"
+grep -Fxq 'mock_make=go-check-module-graph' "${work_dir}/go.out"
 grep -Fxq 'mock_make=axnoded-check-architecture' "${work_dir}/go.out"
 printf '%s\n' control/controld/internal/postgres/store.go >>"${work_dir}/go.paths"
 "${PLAN}" --paths-file "${work_dir}/go.paths" >"${work_dir}/go.out"
 grep -Fxq 'mock_make=go-check-architecture' "${work_dir}/go.out"
-if grep -Fxq 'mock_make=axnoded-check-architecture' "${work_dir}/go.out"; then
+if grep -Eq '^mock_make=(axnoded-check-architecture|go-check-module-graph)$' "${work_dir}/go.out"; then
   echo 'node boundary check ran twice' >&2
   exit 1
 fi

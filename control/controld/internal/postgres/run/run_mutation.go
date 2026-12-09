@@ -21,7 +21,7 @@ import (
 
 func (s *Store) MarkAllocationCreateFailed(ctx context.Context, allocationID, claimOwner string, message string, now time.Time) (*runv1.Run, error) {
 	var run *runv1.Run
-	err := s.withTx(ctx, func(tx pgx.Tx) error {
+	err := s.db.WithTx(ctx, runTransaction, func(tx pgx.Tx) error {
 		var exists bool
 		if err := tx.QueryRow(ctx, `
 			SELECT TRUE
@@ -77,7 +77,7 @@ func (s *Store) MarkAllocationCreateFailed(ctx context.Context, allocationID, cl
 
 func (s *Store) CancelRun(ctx context.Context, runID string, now time.Time) (*runv1.Run, error) {
 	var run *runv1.Run
-	err := s.withTx(ctx, func(tx pgx.Tx) error {
+	err := s.db.WithTx(ctx, runTransaction, func(tx pgx.Tx) error {
 		var err error
 		run, err = scanRun(tx.QueryRow(ctx, runSelectSQL()+` WHERE r.run_id = $1 FOR UPDATE OF r, a`, strings.TrimSpace(runID)))
 		if err != nil {
