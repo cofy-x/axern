@@ -40,7 +40,7 @@ GOTEST ?= $(GO) test
 TESTFLAGS ?= $(EXTRA_TESTFLAGS)
 HOST_TEST_PACKAGES ?= ./cmd/axern-sandboxd/... ./config ./internal/environmentcache ./internal/network/ebpf ./internal/nodestate ./internal/observability/trace ./pkg/errord ./pkg/truncindex $(if $(filter linux,$(GOOS)),./internal/natbench ./internal/service/process)
 
-.PHONY: all clean test test-host check-architecture release release-binary release-cli protos protos-docker protos-docker-build tidy vendor fmt vet help \
+.PHONY: all clean test test-host check-sandboxd-module check-architecture release release-binary release-cli protos protos-docker protos-docker-build tidy vendor fmt vet help \
 	verify-docker verify-docker-build verify-docker-conformance verify-network-policy-linux-smoke verify-network-policy-linux-matrix \
 	verify-sandboxd-e2e \
 	verify-sandboxd-computer-use-e2e \
@@ -100,7 +100,7 @@ else
 	@exit 1
 endif
 
-test: verify-docker-network-contract verify-startup-matrix-contract ## run the full Linux test suite
+test: check-sandboxd-module verify-docker-network-contract verify-startup-matrix-contract ## run the full Linux test suite
 	@echo "$(WHALE) $@"
 ifneq ($(GOOS),linux)
 	@echo "make test is Linux-only (current GOOS=$(GOOS)); use 'make test-host' locally or run inside the Linux devbox / verify container." >&2
@@ -114,10 +114,13 @@ test-process-race: ## race-check Linux sandbox process ownership and stream clea
 	@test "$(GOOS)" = linux || { echo 'test-process-race requires Linux' >&2; exit 1; }
 	@$(GO) test -race -count=3 -timeout=120s ./internal/sandboxd ./internal/sandboxd/proc ./internal/sandboxd/process ./internal/sandboxd/workload ./internal/sandboxd/server ./internal/runtime/sandboxd
 
-test-host: verify-docker-network-contract verify-startup-matrix-contract ## run the unit subset supported on this host
+test-host: check-sandboxd-module verify-docker-network-contract verify-startup-matrix-contract ## run the unit subset supported on this host
 	@echo "$(WHALE) $@"
 	@$(GO) clean -testcache
 	@$(GOTEST) ${TESTFLAGS} ${HOST_TEST_PACKAGES}
+
+check-sandboxd-module: ## resolve the standalone Linux sandboxd provider dependencies from the committed module files
+	@GOWORK=off GOOS=linux CGO_ENABLED=0 $(GO) list -buildvcs=false -mod=readonly -deps -test ./cmd/axern-sandboxd/... ./cmd/verify-sandboxd-provider >/dev/null
 
 check-architecture: ## verify axnoded package boundary expectations
 	@bash $(REPO_ROOT)/scripts/axnoded-architecture-check.sh

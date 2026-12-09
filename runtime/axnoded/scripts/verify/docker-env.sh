@@ -30,7 +30,7 @@ run_sandboxd_go_check() {
   local run_args=(
     --rm --platform "${VERIFY_DOCKER_PLATFORM}"
     -v "${repo_root}:/workspace:ro" -w /workspace/runtime/axnoded
-    -e "GOFLAGS=${GOFLAGS:--mod=mod}" -e GOWORK=off
+    -e "GOFLAGS=${GOFLAGS:--mod=readonly}" -e GOWORK=off
     -e "GOPROXY=${GOPROXY:-https://proxy.golang.org,direct}" -e "GOSUMDB=${GOSUMDB:-sum.golang.org}"
   )
   if [ -n "${http_proxy_url}" ]; then
