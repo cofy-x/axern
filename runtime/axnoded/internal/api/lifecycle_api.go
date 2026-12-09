@@ -14,7 +14,6 @@ import (
 	obsmetrics "github.com/cofy-x/axern/runtime/axnoded/internal/observability/metrics"
 	capabilityv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/capability/v1"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
-	environmentv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/environment/v1"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -150,7 +149,7 @@ func (s *nodeLifecycleServer) LaunchAllocation(ctx context.Context, req *nodelif
 	}
 	return &nodelifecyclev1.CreateAllocationResponse{
 		AllocationID:           req.GetAllocationID(),
-		CapabilityVerification: cloneCapabilityConditionSet(resp.GetCapabilityVerification()),
+		CapabilityVerification: proto.CloneOf(resp.GetCapabilityVerification()),
 	}, nil
 }
 
@@ -197,7 +196,7 @@ func (s *nodeLifecycleServer) DeleteAllocation(ctx context.Context, req *nodelif
 	}
 	recordLifecycleStage(lifecycleOperationDelete, lifecycleStageValidateRequest, "", stageStarted, nil)
 	stageStarted = time.Now()
-	deleteRequest := &runtimev1.DeleteRequest{ID: req.GetAllocationID(), Timeout: req.GetTimeoutSeconds(), Workspace: cloneWorkspaceBinding(req.GetWorkspace())}
+	deleteRequest := &runtimev1.DeleteRequest{ID: req.GetAllocationID(), Timeout: req.GetTimeoutSeconds(), Workspace: proto.CloneOf(req.GetWorkspace())}
 	if outputSealing := req.GetOutputSealing(); outputSealing != nil {
 		deleteRequest.OutputSealing = &runtimev1.OutputSealingRequest{
 			ExpiresAtUnixNano: outputSealing.GetExpiresAtUnixNano(),
@@ -246,7 +245,7 @@ func (s *nodeLifecycleServer) DeleteAllocation(ctx context.Context, req *nodelif
 	result := &nodelifecyclev1.DeleteAllocationResponse{WorkspaceCleanup: response.GetWorkspaceCleanup()}
 	if snapshot := response.GetRootfsSnapshot(); snapshot != nil {
 		result.RootfsSnapshot = &nodelifecyclev1.RootfsSnapshotSealingResult{
-			ImageRef: snapshot.GetImageRef(), ImageDescriptor: cloneOCIImageDescriptor(snapshot.GetImageDescriptor()),
+			ImageRef: snapshot.GetImageRef(), ImageDescriptor: proto.CloneOf(snapshot.GetImageDescriptor()),
 			PlatformOS: snapshot.GetPlatformOS(), PlatformArch: snapshot.GetPlatformArch(), PlatformVariant: snapshot.GetPlatformVariant(),
 		}
 	}
@@ -276,13 +275,6 @@ func (s *nodeLifecycleServer) AcknowledgeAllocationRelease(_ context.Context, re
 		}
 	}
 	return &nodelifecyclev1.AcknowledgeAllocationReleaseResponse{}, nil
-}
-
-func cloneOCIImageDescriptor(in *environmentv1.OciImageDescriptor) *environmentv1.OciImageDescriptor {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*environmentv1.OciImageDescriptor)
 }
 
 func allocationDeleteNotFound(err error) bool {
@@ -340,7 +332,7 @@ func (s *nodeLifecycleServer) GetAllocationLifecycle(ctx context.Context, req *n
 		ExitCode:               container.ExitCode,
 		Message:                container.GetMessage(),
 		DiagnosticCode:         container.GetDiagnosticCode(),
-		CapabilityVerification: cloneCapabilityConditionSet(capabilityVerification),
+		CapabilityVerification: proto.CloneOf(capabilityVerification),
 	}, nil
 }
 
@@ -358,15 +350,13 @@ func allocationStartRequest(req *nodelifecyclev1.CreateAllocationRequest) (*runt
 		return nil, err
 	}
 	preparedEnvironment := &runtimev1.ResolvedEnvironment{
-		Argv:        append([]string(nil), spec.GetArgv()...),
-		Cwd:         cwd,
-		PrimaryUser: proto.CloneOf(spec.GetPrimaryUser()),
-		Env:         cloneStringMap(spec.GetEnv()),
-		Mounts:      toRuntimeLifecycleMountsFromAllocation(spec.GetMounts()),
-		Rootfs:      rootfsConfig,
-		ExecutionProfile: cloneOciExecutionProfile(
-			spec.GetExecutionProfile(),
-		),
+		Argv:             append([]string(nil), spec.GetArgv()...),
+		Cwd:              cwd,
+		PrimaryUser:      proto.CloneOf(spec.GetPrimaryUser()),
+		Env:              cloneStringMap(spec.GetEnv()),
+		Mounts:           toRuntimeLifecycleMountsFromAllocation(spec.GetMounts()),
+		Rootfs:           rootfsConfig,
+		ExecutionProfile: proto.CloneOf(spec.GetExecutionProfile()),
 	}
 	preparedEnvironment.ID = stableResolvedEnvironmentID(preparedEnvironment)
 	if preparedEnvironment.ID == "" {
@@ -374,9 +364,9 @@ func allocationStartRequest(req *nodelifecyclev1.CreateAllocationRequest) (*runt
 	}
 	return &runtimev1.StartRequest{
 		Environment:            preparedEnvironment,
-		Resources:              toRuntimeLifecycleResources(spec.GetResources()),
+		Resources:              proto.CloneOf(spec.GetResources()),
 		AllocationID:           req.GetAllocationID(),
-		Network:                cloneNetworkSpec(spec.GetNetwork()),
+		Network:                proto.CloneOf(spec.GetNetwork()),
 		RegistryCredential:     cloneRegistryCredential(spec.GetRegistryCredential()),
 		SecretEnv:              cloneResolvedSecretEnv(spec.GetSecretEnv()),
 		SecretFiles:            cloneResolvedSecretFiles(spec.GetSecretFiles()),
@@ -385,20 +375,13 @@ func allocationStartRequest(req *nodelifecyclev1.CreateAllocationRequest) (*runt
 		ImageMounts:            cloneImageMounts(spec.GetImageMounts()),
 		CapabilityRequirements: cloneCapabilityRequirements(spec.GetCapabilityRequirements()),
 		DeclaredOutputs:        cloneDeclaredOutputs(spec.GetDeclaredOutputs()),
-		RootfsSnapshot:         cloneRootfsSnapshot(spec.GetRootfsSnapshot()),
-		Workspace:              cloneWorkspaceBinding(spec.GetWorkspace()),
+		RootfsSnapshot:         proto.CloneOf(spec.GetRootfsSnapshot()),
+		Workspace:              proto.CloneOf(spec.GetWorkspace()),
 		ExtensionCapabilityRequirements: cloneExtensionCapabilityRequirements(
 			spec.GetExtensionCapabilityRequirements(),
 		),
 		ExecutionLeaseTtlSeconds: req.GetExecutionLeaseTtlSeconds(),
 	}, nil
-}
-
-func cloneRootfsSnapshot(in *commonv1.RootfsSnapshot) *commonv1.RootfsSnapshot {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*commonv1.RootfsSnapshot)
 }
 
 func resolvedSandboxStartRequest(containerID string, spec *nodelifecyclev1.ResolvedExecutionConfig) (*runtimev1.StartRequest, error) {
@@ -413,15 +396,13 @@ func resolvedSandboxStartRequest(containerID string, spec *nodelifecyclev1.Resol
 	}
 
 	preparedEnvironment := &runtimev1.ResolvedEnvironment{
-		Argv:        append([]string(nil), spec.GetArgv()...),
-		Cwd:         cwd,
-		PrimaryUser: proto.CloneOf(spec.GetPrimaryUser()),
-		Env:         cloneStringMap(spec.GetEnv()),
-		Mounts:      toRuntimeLifecycleMounts(spec.GetMounts()),
-		Rootfs:      rootfsConfig,
-		ExecutionProfile: cloneOciExecutionProfile(
-			spec.GetExecutionProfile(),
-		),
+		Argv:             append([]string(nil), spec.GetArgv()...),
+		Cwd:              cwd,
+		PrimaryUser:      proto.CloneOf(spec.GetPrimaryUser()),
+		Env:              cloneStringMap(spec.GetEnv()),
+		Mounts:           toRuntimeLifecycleMounts(spec.GetMounts()),
+		Rootfs:           rootfsConfig,
+		ExecutionProfile: proto.CloneOf(spec.GetExecutionProfile()),
 	}
 	preparedEnvironment.ID = stableResolvedEnvironmentID(preparedEnvironment)
 	if preparedEnvironment.ID == "" {
@@ -429,9 +410,9 @@ func resolvedSandboxStartRequest(containerID string, spec *nodelifecyclev1.Resol
 	}
 	return &runtimev1.StartRequest{
 		Environment:            preparedEnvironment,
-		Resources:              toRuntimeLifecycleResources(spec.GetResources()),
+		Resources:              proto.CloneOf(spec.GetResources()),
 		AllocationID:           containerID,
-		Network:                cloneNetworkSpec(spec.GetNetwork()),
+		Network:                proto.CloneOf(spec.GetNetwork()),
 		RegistryCredential:     cloneRegistryCredential(spec.GetRegistryCredential()),
 		SecretEnv:              cloneResolvedSecretEnv(spec.GetSecretEnv()),
 		SecretFiles:            cloneResolvedSecretFiles(spec.GetSecretFiles()),
@@ -444,13 +425,6 @@ func resolvedSandboxStartRequest(containerID string, spec *nodelifecyclev1.Resol
 			spec.GetExtensionCapabilityRequirements(),
 		),
 	}, nil
-}
-
-func cloneOciExecutionProfile(in *environmentv1.OciExecutionProfile) *environmentv1.OciExecutionProfile {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*environmentv1.OciExecutionProfile)
 }
 
 func cloneCapabilityRequirements(in []*capabilityv1.CapabilityRequirement) []*capabilityv1.CapabilityRequirement {
@@ -471,13 +445,6 @@ func cloneDeclaredOutputs(in []*commonv1.DeclaredOutput) []*commonv1.DeclaredOut
 		}
 	}
 	return out
-}
-
-func cloneCapabilityConditionSet(in *capabilityv1.CapabilityConditionSet) *capabilityv1.CapabilityConditionSet {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*capabilityv1.CapabilityConditionSet)
 }
 
 func cloneExtensionCapabilityRequirements(in []*capabilityv1.ExtensionCapabilityRequirement) []*capabilityv1.ExtensionCapabilityRequirement {
@@ -576,20 +543,6 @@ func toRuntimeLifecycleMountsFromAllocation(in []*nodelifecyclev1.SandboxMount) 
 	return toRuntimeLifecycleMounts(in)
 }
 
-func cloneNetworkSpec(in *commonv1.NetworkSpec) *commonv1.NetworkSpec {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*commonv1.NetworkSpec)
-}
-
-func toRuntimeLifecycleResources(in *commonv1.ResourceSpec) *commonv1.ResourceSpec {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*commonv1.ResourceSpec)
-}
-
 func cloneRegistryCredential(in *nodelifecyclev1.RegistryCredential) *runtimev1.RegistryCredential {
 	if in == nil {
 		return nil
@@ -619,11 +572,4 @@ func cloneResolvedSecretFiles(in []*nodelifecyclev1.ResolvedSecretFile) []*runti
 		out = append(out, &runtimev1.ResolvedSecretFile{Path: item.GetPath(), Content: append([]byte(nil), item.GetContent()...), Mode: item.GetMode()})
 	}
 	return out
-}
-
-func cloneWorkspaceBinding(in *nodelifecyclev1.WorkspaceBinding) *nodelifecyclev1.WorkspaceBinding {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*nodelifecyclev1.WorkspaceBinding)
 }

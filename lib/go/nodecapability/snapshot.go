@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 
 	capabilityv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/capability/v1"
-	"google.golang.org/protobuf/proto"
 )
 
 // ResolveRequirements verifies the latest Node capability observation and returns
@@ -274,11 +273,4 @@ func NormalizeObservation(observation *capabilityv1.CapabilityObservation) {
 		observation.Key = &capabilityv1.CapabilityKey{Kind: &capabilityv1.CapabilityKey_Extension{Extension: NormalizeExtension(extension)}}
 	}
 	observation.Reason = BoundedReason(observation.GetReason())
-}
-
-func CloneObservation(observation *capabilityv1.CapabilityObservation) *capabilityv1.CapabilityObservation {
-	if observation == nil {
-		return nil
-	}
-	return proto.Clone(observation).(*capabilityv1.CapabilityObservation)
 }

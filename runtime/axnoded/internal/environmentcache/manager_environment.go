@@ -92,7 +92,7 @@ func (lm *EnvironmentCache) PrepareEnvironment(ctx context.Context, fr *api.Reso
 		Cwd:              fr.Cwd,
 		PrimaryUser:      proto.CloneOf(fr.GetPrimaryUser()),
 		Mounts:           cloneMounts(fr.Mounts),
-		ExecutionProfile: cloneOciExecutionProfile(fr.ExecutionProfile),
+		ExecutionProfile: proto.CloneOf(fr.ExecutionProfile),
 		Readonly:         fr.Rootfs.Readonly,
 		RootFS:           rootfs,
 		manager:          lm,

@@ -259,11 +259,11 @@ func filestoreCapabilityProvider(cfg config.Config, bootID string, bootErr error
 }
 
 func availableObservation(key *capabilityv1.CapabilityKey, evidence *capabilityv1.CapabilityEvidence) *capabilityv1.CapabilityObservation {
-	return &capabilityv1.CapabilityObservation{Key: capabilitycontract.CloneKey(key), State: capabilityv1.CapabilityState_CAPABILITY_STATE_AVAILABLE, Evidence: cloneEvidence(evidence), ReasonCode: capabilityv1.CapabilityReasonCode_CAPABILITY_REASON_CODE_AVAILABLE}
+	return &capabilityv1.CapabilityObservation{Key: capabilitycontract.CloneKey(key), State: capabilityv1.CapabilityState_CAPABILITY_STATE_AVAILABLE, Evidence: proto.CloneOf(evidence), ReasonCode: capabilityv1.CapabilityReasonCode_CAPABILITY_REASON_CODE_AVAILABLE}
 }
 
 func failedObservation(key *capabilityv1.CapabilityKey, evidence *capabilityv1.CapabilityEvidence, code capabilityv1.CapabilityReasonCode, reason string) *capabilityv1.CapabilityObservation {
-	return &capabilityv1.CapabilityObservation{Key: capabilitycontract.CloneKey(key), State: capabilityv1.CapabilityState_CAPABILITY_STATE_UNAVAILABLE, Evidence: cloneEvidence(evidence), ReasonCode: code, Reason: capabilitycontract.BoundedReason(reason)}
+	return &capabilityv1.CapabilityObservation{Key: capabilitycontract.CloneKey(key), State: capabilityv1.CapabilityState_CAPABILITY_STATE_UNAVAILABLE, Evidence: proto.CloneOf(evidence), ReasonCode: code, Reason: capabilitycontract.BoundedReason(reason)}
 }
 
 func unknownCapabilityObservation(key *capabilityv1.CapabilityKey, evidence *capabilityv1.CapabilityEvidence, code capabilityv1.CapabilityReasonCode, reason string) *capabilityv1.CapabilityObservation {
@@ -293,13 +293,6 @@ func failedObservations(keys []*capabilityv1.CapabilityKey, evidence *capability
 		out = append(out, failedObservation(key, evidence, capabilityv1.CapabilityReasonCode_CAPABILITY_REASON_CODE_PROBE_FAILED, reason))
 	}
 	return out
-}
-
-func cloneEvidence(evidence *capabilityv1.CapabilityEvidence) *capabilityv1.CapabilityEvidence {
-	if evidence == nil {
-		return nil
-	}
-	return proto.Clone(evidence).(*capabilityv1.CapabilityEvidence)
 }
 
 func cloneCapabilityKeys(keys []*capabilityv1.CapabilityKey) []*capabilityv1.CapabilityKey {

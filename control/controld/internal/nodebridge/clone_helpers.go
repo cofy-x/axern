@@ -5,17 +5,8 @@ import (
 
 	privatenodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/node/lifecycle/v1"
 	capabilityv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/capability/v1"
-	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
-	environmentv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/environment/v1"
 	"google.golang.org/protobuf/proto"
 )
-
-func cloneOciExecutionProfile(in *environmentv1.OciExecutionProfile) *environmentv1.OciExecutionProfile {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*environmentv1.OciExecutionProfile)
-}
 
 func cloneStringSlice(in []string) []string {
 	if len(in) == 0 {
@@ -47,13 +38,6 @@ func mergeStringMaps(base, override map[string]string) map[string]string {
 	return out
 }
 
-func cloneNetworkSpec(in *commonv1.NetworkSpec) *commonv1.NetworkSpec {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*commonv1.NetworkSpec)
-}
-
 func cloneExtensionCapabilityRequirements(in []*capabilityv1.ExtensionCapabilityRequirement) []*capabilityv1.ExtensionCapabilityRequirement {
 	if len(in) == 0 {
 		return nil
@@ -79,13 +63,6 @@ func cloneCapabilityRequirements(in []*capabilityv1.CapabilityRequirement) []*ca
 		}
 	}
 	return out
-}
-
-func cloneCapabilityConditionSet(in *capabilityv1.CapabilityConditionSet) *capabilityv1.CapabilityConditionSet {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*capabilityv1.CapabilityConditionSet)
 }
 
 func cloneResolvedSecretEnvVars(in []*privatenodev1.ResolvedSecretEnvVar) []*privatenodev1.ResolvedSecretEnvVar {

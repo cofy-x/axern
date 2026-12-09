@@ -29,13 +29,13 @@ func (e *Engine) evaluateCandidate(input CandidateInput) *placementkernel.Evalua
 	input.Request = request
 
 	summary := record.Summary
-	locality := cloneLocality(findMatchingLocality(summary.GetLocality(), input.Request.GetRootfsKey()))
+	locality := proto.CloneOf(findMatchingLocality(summary.GetLocality(), input.Request.GetRootfsKey()))
 	candidate := &placementkernel.Evaluation{
 		NodeID:           record.NodeID,
 		State:            placementkernel.CandidateStateEligible,
 		HeartbeatAgeSecs: nodekernel.HeartbeatAgeSecs(record.LastHeartbeatAt, input.Now),
 		SummaryAgeSecs:   nodekernel.SummaryAgeSecs(summary, input.Now),
-		Pools:            clonePools(summary.GetPools()),
+		Pools:            proto.CloneOf(summary.GetPools()),
 		Locality:         locality,
 		Rank:             buildPlacementRank(input.Request, summary, locality),
 	}
@@ -127,18 +127,4 @@ func missingCapabilityRejectionReasons(summary *nodev1.NodeSummary, requirements
 		}
 	}
 	return dedupeRejectionReasons(reasons)
-}
-
-func clonePools(in *nodev1.PoolsSummary) *nodev1.PoolsSummary {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*nodev1.PoolsSummary)
-}
-
-func cloneLocality(in *nodev1.LocalitySummary) *nodev1.LocalitySummary {
-	if in == nil {
-		return nil
-	}
-	return proto.Clone(in).(*nodev1.LocalitySummary)
 }
