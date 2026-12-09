@@ -3,49 +3,12 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-timestamp() {
-  date '+%Y-%m-%d %H:%M:%S'
-}
-
-log() {
-  printf '[%s] %s\n' "$(timestamp)" "$*"
-}
-
-run_cmd() {
-  printf '+'
-  for arg in "$@"; do
-    printf ' %q' "${arg}"
-  done
-  printf '\n'
-  "$@"
-}
-
-run_with_retry() {
-  local attempts="$1"
-  shift
-  local attempt=1
-  local exit_code=0
-  while [ "${attempt}" -le "${attempts}" ]; do
-    if run_cmd "$@"; then
-      return 0
-    else
-      exit_code=$?
-    fi
-    if [ "${attempt}" -ge "${attempts}" ]; then
-      return "${exit_code}"
-    fi
-    log "command failed on attempt ${attempt}/${attempts}; retrying"
-    bash "${ROOT_DIR}/scripts/dev-env/kind-status.sh" || true
-    attempt=$((attempt + 1))
-    sleep 2
-  done
-  return "${exit_code}"
-}
+source "${ROOT_DIR}/scripts/dev-env/verify-steps.sh"
 
 on_error() {
   local exit_code="$1"
-  log "kind refresh verification failed"
-  bash "${ROOT_DIR}/scripts/dev-env/kind-status.sh" || true
+  verify_log "kind refresh verification failed"
+  verify_kind_status
   exit "${exit_code}"
 }
 
@@ -53,21 +16,21 @@ trap 'on_error $?' ERR
 
 cd "${ROOT_DIR}"
 
-log "refreshing repo-managed kind environment"
-run_with_retry 2 make kind-refresh
+verify_log "refreshing repo-managed kind environment"
+verify_step verify_kind_status make kind-refresh
 
-log "running kind smoke suite"
-run_with_retry 2 make kind-smoke
-run_with_retry 2 make kind-run-smoke
-run_with_retry 2 make kind-quota-smoke
+verify_log "running kind smoke suite"
+verify_step verify_kind_status make kind-smoke
+verify_step verify_kind_status make kind-run-smoke
+verify_step verify_kind_status make kind-quota-smoke
 
-log "checking kind admin reliability"
-run_cmd bash -lc 'export K8S_ENV_NAME=kind; source scripts/dev-env/lib.sh; local_smoke_report_reliability "${K8S_ENV_NAME}" "127.0.0.1:${K8S_GATEWAY_LOCAL_CONTROL_PORT}"'
+verify_log "checking kind admin reliability"
+verify_command bash -lc 'export K8S_ENV_NAME=kind; source scripts/dev-env/lib.sh; local_smoke_report_reliability "${K8S_ENV_NAME}" "127.0.0.1:${K8S_GATEWAY_LOCAL_CONTROL_PORT}"'
 
 if [ "${KIND_REFRESH_REGISTRY_IMAGE_SMOKE:-0}" = "1" ] || [ "${KIND_REFRESH_REGISTRY_IMAGE_SMOKE:-0}" = "true" ]; then
-  run_with_retry 2 make kind-axern-registry-image-smoke
+  verify_step verify_kind_status make kind-axern-registry-image-smoke
 fi
 
-log "kind refresh verification completed"
-bash "${ROOT_DIR}/scripts/dev-env/kind-status.sh" || true
+verify_log "kind refresh verification completed"
+verify_kind_status
 echo "kind_refresh_verify_ok=true"

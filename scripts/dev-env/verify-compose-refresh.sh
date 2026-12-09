@@ -5,49 +5,12 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=./lib.sh
 source "${ROOT_DIR}/scripts/dev-env/lib.sh"
 
-timestamp() {
-  date '+%Y-%m-%d %H:%M:%S'
-}
-
-log() {
-  printf '[%s] %s\n' "$(timestamp)" "$*"
-}
-
-run_cmd() {
-  printf '+'
-  for arg in "$@"; do
-    printf ' %q' "${arg}"
-  done
-  printf '\n'
-  "$@"
-}
-
-run_with_retry() {
-  local attempts="$1"
-  shift
-  local attempt=1
-  local exit_code=0
-  while [ "${attempt}" -le "${attempts}" ]; do
-    if run_cmd "$@"; then
-      return 0
-    else
-      exit_code=$?
-    fi
-    if [ "${attempt}" -ge "${attempts}" ]; then
-      return "${exit_code}"
-    fi
-    log "command failed on attempt ${attempt}/${attempts}; retrying"
-    bash "${ROOT_DIR}/scripts/dev-env/compose-status.sh" || true
-    attempt=$((attempt + 1))
-    sleep 2
-  done
-  return "${exit_code}"
-}
+source "${ROOT_DIR}/scripts/dev-env/verify-steps.sh"
 
 on_error() {
   local exit_code="$1"
-  log "compose refresh verification failed"
-  bash "${ROOT_DIR}/scripts/dev-env/compose-status.sh" || true
+  verify_log "compose refresh verification failed"
+  verify_compose_status
   exit "${exit_code}"
 }
 
@@ -55,37 +18,37 @@ trap 'on_error $?' ERR
 
 cd "${ROOT_DIR}"
 
-log "refreshing local compose environment"
-run_with_retry 2 make local-compose-refresh
+verify_log "refreshing local compose environment"
+verify_step verify_compose_status make local-compose-refresh
 
-log "importing the explicit compose smoke image"
+verify_log "importing the explicit compose smoke image"
 LOCAL_SMOKE_RESOLVED_IMAGE_REF="$(local_smoke_prepare_compose_image)"
 export LOCAL_SMOKE_RESOLVED_IMAGE_REF
 printf 'compose_smoke_image=%s\n' "${LOCAL_SMOKE_RESOLVED_IMAGE_REF}"
 
-log "running compose smoke suite"
-run_with_retry 2 make local-compose-smoke
-run_with_retry 2 make local-compose-doctor-smoke
-run_with_retry 2 make local-compose-dns-doctor-smoke
-run_with_retry 2 make local-compose-run-smoke
-run_with_retry 2 make local-compose-rootfs-snapshot-smoke
-run_with_retry 2 make local-compose-quota-smoke
-run_with_retry 2 make local-compose-python-sdk-e2e
-run_with_retry 2 make local-compose-go-sdk-e2e
+verify_log "running compose smoke suite"
+verify_step verify_compose_status make local-compose-smoke
+verify_step verify_compose_status make local-compose-doctor-smoke
+verify_step verify_compose_status make local-compose-dns-doctor-smoke
+verify_step verify_compose_status make local-compose-run-smoke
+verify_step verify_compose_status make local-compose-rootfs-snapshot-smoke
+verify_step verify_compose_status make local-compose-quota-smoke
+verify_step verify_compose_status make local-compose-python-sdk-e2e
+verify_step verify_compose_status make local-compose-go-sdk-e2e
 
-log "checking compose admin repair actions"
-run_cmd bash -lc 'source scripts/dev-env/lib.sh; local_smoke_assert_compose_admin_repair_actions "127.0.0.1:${COMPOSE_GATEWAY_CONTROL_PORT}"'
+verify_log "checking compose admin repair actions"
+verify_command bash -lc 'source scripts/dev-env/lib.sh; local_smoke_assert_compose_admin_repair_actions "127.0.0.1:${COMPOSE_GATEWAY_CONTROL_PORT}"'
 
-log "checking compose admin reliability"
-run_cmd bash -lc 'source scripts/dev-env/lib.sh; local_smoke_report_reliability compose "127.0.0.1:${COMPOSE_GATEWAY_CONTROL_PORT}"'
+verify_log "checking compose admin reliability"
+verify_command bash -lc 'source scripts/dev-env/lib.sh; local_smoke_report_reliability compose "127.0.0.1:${COMPOSE_GATEWAY_CONTROL_PORT}"'
 
 if [ "${LOCAL_COMPOSE_REGISTRY_IMAGE_SMOKE:-0}" = "1" ] || [ "${LOCAL_COMPOSE_REGISTRY_IMAGE_SMOKE:-0}" = "true" ]; then
-  run_with_retry 2 make local-compose-registry-image-smoke
+  verify_step verify_compose_status make local-compose-registry-image-smoke
 fi
 
-log "waiting for compose allocation cleanup convergence"
-run_cmd bash -lc 'source scripts/dev-env/lib.sh; local_smoke_wait_for_compose_allocation_cleanup 120'
+verify_log "waiting for compose allocation cleanup convergence"
+verify_command bash -lc 'source scripts/dev-env/lib.sh; local_smoke_wait_for_compose_allocation_cleanup 120'
 
-log "compose refresh verification completed"
-bash "${ROOT_DIR}/scripts/dev-env/compose-status.sh" || true
+verify_log "compose refresh verification completed"
+verify_compose_status
 echo "compose_refresh_verify_ok=true"
