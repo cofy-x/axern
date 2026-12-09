@@ -17,6 +17,10 @@ bash -n \
 test "$(container_proxy_url 'http://127.0.0.1:18080')" = 'http://host.docker.internal:18080'
 test "$(container_proxy_url 'http://localhost:8080')" = 'http://host.docker.internal:8080'
 test "$(container_proxy_url 'https://proxy.example.test:8443')" = 'https://proxy.example.test:8443'
+test "$(container_proxy_url 'http://localhost.example.test:8080')" = 'http://localhost.example.test:8080'
+test "$(container_proxy_url 'https://[::1]:8443/proxy')" = 'https://host.docker.internal:8443/proxy'
+test "$(container_proxy_url 'http://LOCALHOST:8080')" = 'http://host.docker.internal:8080'
+test "$(container_proxy_url 'http://proxy.example.test/path/http://localhost')" = 'http://proxy.example.test/path/http://localhost'
 test "$(append_no_proxy_entries 'localhost,.svc' '.svc,10.0.0.0/8')" = 'localhost,.svc,10.0.0.0/8'
 
 (
@@ -88,6 +92,24 @@ test "$(append_no_proxy_entries 'localhost,.svc' '.svc,10.0.0.0/8')" = 'localhos
   test "$(resolve_build_https_proxy)" = 'https://host.docker.internal:18443'
 )
 
+(
+  export VERIFY_DOCKER_PLATFORM=linux/amd64 VERIFY_SANDBOXD_PROVIDER_SCOPE=contract
+  export VERIFY_DOCKER_HTTP_PROXY='http://localhost.example.test:8080'
+  export VERIFY_DOCKER_HTTPS_PROXY='https://[::1]:8443'
+  export VERIFY_DOCKER_NO_PROXY='.example.test'
+  docker() { printf '%s\n' "$@"; }
+  export -f docker
+  for check in verify-sandboxd-e2e verify-sandboxd-computer-use-e2e verify-sandboxd-provider-e2e; do
+    args="$(bash "${AXERN_ROOT}/runtime/axnoded/scripts/verify/${check}.sh")"
+    for arg in 'HTTP_PROXY=http://localhost.example.test:8080' 'http_proxy=http://localhost.example.test:8080' \
+      'HTTPS_PROXY=https://host.docker.internal:8443' 'https_proxy=https://host.docker.internal:8443' \
+      'NO_PROXY=.example.test,host.docker.internal' 'no_proxy=.example.test,host.docker.internal' \
+      "/workspace/runtime/axnoded/scripts/verify/${check}-in-container.sh"; do
+      grep -Fxq -- "${arg}" <<<"${args}"
+    done
+  done
+)
+
 python3 - "${AXERN_ROOT}" <<'PY'
 import pathlib
 import sys
@@ -110,14 +132,6 @@ harness = release_harness.read_text()
 for value in required:
     if value not in harness:
         raise SystemExit(f"kind acceptance is missing proxy contract: {value}")
-
-verify_docker = (root / "runtime/axnoded/scripts/lib/verify-docker-common.sh").read_text()
-for function_name in ("resolve_build_http_proxy", "resolve_build_https_proxy"):
-    start = verify_docker.index(f"{function_name}() {{")
-    end = verify_docker.index("\n}\n", start)
-    function_body = verify_docker[start:end]
-    if "normalize_runtime_proxy_url" not in function_body:
-        raise SystemExit(f"{function_name} must normalize proxies for Docker build access")
 
 policy_paths = (
     root / "scripts/dev-env/platform.sh",

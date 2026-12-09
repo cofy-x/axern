@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REPO_ROOT="$(cd "${ROOT_DIR}/../.." && pwd)"
 source "${REPO_ROOT}/scripts/dev-env/docker-build-cache.sh"
+source "${REPO_ROOT}/scripts/proxy-env.sh"
 IMAGE_TAG="${IMAGE_TAG:-axnoded-verify:latest}"
 CONTAINER_NAME="${CONTAINER_NAME:-axnoded-verify}"
 VERIFY_DOCKER_VARIANT="${VERIFY_DOCKER_VARIANT:-full}"
@@ -171,17 +172,17 @@ resolve_docker_daemon_proxy() {
 
 resolve_build_http_proxy() {
   if [ -n "${VERIFY_DOCKER_HTTP_PROXY:-}" ]; then
-    normalize_runtime_proxy_url "${VERIFY_DOCKER_HTTP_PROXY}"
+    container_proxy_url "${VERIFY_DOCKER_HTTP_PROXY}"
     return 0
   fi
   local daemon_proxy
   daemon_proxy="$(resolve_docker_daemon_proxy "HttpProxy")"
   if [ -n "${daemon_proxy}" ] && [ "${daemon_proxy}" != "<no value>" ]; then
-    normalize_runtime_proxy_url "${daemon_proxy}"
+    container_proxy_url "${daemon_proxy}"
     return 0
   fi
   if [ -n "${HTTP_PROXY:-${http_proxy:-}}" ]; then
-    normalize_runtime_proxy_url "${HTTP_PROXY:-${http_proxy:-}}"
+    container_proxy_url "${HTTP_PROXY:-${http_proxy:-}}"
     return 0
   fi
   printf '%s\n' ""
@@ -394,17 +395,17 @@ prepare_oci_test_image_source() {
 
 resolve_build_https_proxy() {
   if [ -n "${VERIFY_DOCKER_HTTPS_PROXY:-}" ]; then
-    normalize_runtime_proxy_url "${VERIFY_DOCKER_HTTPS_PROXY}"
+    container_proxy_url "${VERIFY_DOCKER_HTTPS_PROXY}"
     return 0
   fi
   local daemon_proxy
   daemon_proxy="$(resolve_docker_daemon_proxy "HttpsProxy")"
   if [ -n "${daemon_proxy}" ] && [ "${daemon_proxy}" != "<no value>" ]; then
-    normalize_runtime_proxy_url "${daemon_proxy}"
+    container_proxy_url "${daemon_proxy}"
     return 0
   fi
   if [ -n "${HTTPS_PROXY:-${https_proxy:-}}" ]; then
-    normalize_runtime_proxy_url "${HTTPS_PROXY:-${https_proxy:-}}"
+    container_proxy_url "${HTTPS_PROXY:-${https_proxy:-}}"
     return 0
   fi
   printf '%s\n' ""
@@ -424,15 +425,6 @@ resolve_build_no_proxy() {
   printf '%s\n' "${NO_PROXY:-${no_proxy:-}}"
 }
 
-normalize_runtime_proxy_url() {
-  local proxy_url="$1"
-  if [ -z "${proxy_url}" ]; then
-    printf '%s\n' ""
-    return 0
-  fi
-  printf '%s\n' "${proxy_url}" | sed -E 's#://(localhost|127\.0\.0\.1|\[::1\])([:/]|$)#://host.docker.internal\2#g'
-}
-
 normalize_host_proxy_url() {
   local proxy_url="$1"
   if [ -z "${proxy_url}" ]; then
@@ -448,7 +440,7 @@ resolve_runtime_registry_proxy() {
   if [ -z "${proxy_url}" ]; then
     proxy_url="$(resolve_build_http_proxy)"
   fi
-  normalize_runtime_proxy_url "${proxy_url}"
+  printf '%s\n' "${proxy_url}"
 }
 
 resolve_runtime_registry_no_proxy() {
