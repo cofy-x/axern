@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 from collections.abc import AsyncGenerator, Iterable
 from typing import Awaitable, BinaryIO, TypeVar
 
@@ -19,6 +18,7 @@ from axern_sdk._internal.run_state import rootfs_snapshot_result, run_is_termina
 from axern_sdk._internal.channel import async_control_channel
 from axern_sdk._internal.errors import sandbox_rpc_error
 from axern_sdk._internal.resources import ResourceQuantity
+from axern_sdk._internal.sealed_output import SealedOutputWriter, sealed_output_from_proto
 from axern_sdk._internal.specs import environment_spec, execution_projections, run_request
 from axern_sdk.context import _context_channel_options, _env_connection, load_context
 from axern_sdk.errors import SandboxLifecycleError, SandboxTimeoutError
@@ -28,8 +28,6 @@ from axern_sdk.client import (
     _is_transient_stream_code,
     _STREAM_RETRY_MAX_SECONDS,
     _STREAM_RETRY_MIN_SECONDS,
-    _sealed_output,
-    _write_all,
 )
 from axern_sdk.models import (
     DeclaredOutput,
@@ -536,7 +534,7 @@ class AsyncAxernClient:
             ),
             allocation_id=run.allocation_id,
         )
-        return run.allocation_id, [_sealed_output(value) for value in response.outputs]
+        return run.allocation_id, [sealed_output_from_proto(value) for value in response.outputs]
 
     async def get_run(
         self, run_id: str, *, timeout: float | None = 30.0
@@ -619,11 +617,7 @@ class AsyncAxernClient:
         if offset < 0:
             raise ValueError("offset must be non-negative")
         allocation_id, outputs = await self._resolve_sealed_output_manifest(run_id, timeout)
-        selected = next(
-            (value for value in outputs if value.output_id == output_id), None
-        )
-        if selected is None or selected.status != "available":
-            raise RuntimeError(f"sealed output {output_id} is not available")
+        writer = SealedOutputWriter(outputs, output_id, destination, offset)
         channel = self._channel
         assert channel is not None
         call = node_pb2_grpc.NodeSandboxStub(channel).DownloadSealedOutput(
@@ -632,16 +626,9 @@ class AsyncAxernClient:
             ),
             timeout=timeout,
         )
-        digest = hashlib.sha256()
-        position = offset
         try:
             async for response in call:
-                if response.next_offset != position + len(response.data):
-                    raise RuntimeError("sealed output returned a non-contiguous offset")
-                _write_all(destination, response.data)
-                if offset == 0:
-                    digest.update(response.data)
-                position = response.next_offset
+                writer.write(response)
                 if response.eof:
                     break
         except grpc.RpcError as exc:
@@ -652,11 +639,7 @@ class AsyncAxernClient:
             ) from exc
         finally:
             call.cancel()
-        if position != selected.size_bytes:
-            raise RuntimeError("sealed output size does not match its manifest")
-        if offset == 0 and digest.hexdigest() != selected.sha256:
-            raise RuntimeError("sealed output digest does not match its manifest")
-        return selected
+        return writer.finish()
 
     async def cancel_run(
         self, run_id: str, *, timeout: float | None = 30.0
