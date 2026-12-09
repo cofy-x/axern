@@ -3,7 +3,7 @@
 		build test lint fmt clean protos proto-generate proto-generated-check agent-doc-check open-source-check release-check release-build verification-plan-contract post-merge-workflow-contract release-verification-contract verify-changed verify-changed-plan verify-fast-all verify-full verify-release controld-postgres-test axern-cli-build axern-cli-install axern-cli-check-architecture gatewayd-check-architecture imagemgr-check-architecture axern-cli-e2e axern-cli-image-ref-e2e bpfnetctl-build \
 		hermetic-dns-contract-check cli-e2e-environment-contract native-runtime-build native-runtime-check native-runtime-verify \
 		grafana-assets-check \
-		build-go test-go go-check-architecture lint-go fmt-go sdk-go-test \
+		build-go test-go go-check-architecture go-check-module-graph lint-go fmt-go sdk-go-test \
 		build-ts test-ts lint-ts pack-ts sdk-typescript-verify docs-dev docs-build docs-check docs-verify docs-layout-check docs-assets docs-social-card \
 		build-py test-py lint-py sdk-python-verify sdk-go-verify sdk-artifacts sdk-artifact-verify sdk-release-verify sdk-contract-verify \
 		imagemgr-build imagemgr-test imagemgr-check-architecture
@@ -49,9 +49,9 @@ verify-changed-plan: ## Print change-selected fast and heavyweight verification 
 
 verify-fast-all: ## Run the complete host-safe source gate without Compose, kind, or privileged Linux
 	$(MAKE) agent-doc-check
-	$(MAKE) go-check-architecture
 	$(MAKE) -C sdk/proto lint
 	$(MAKE) proto-generated-check
+	$(MAKE) go-check-architecture
 	$(MAKE) lint
 	$(MAKE) test
 	$(MAKE) -C runtime/axnoded test-host
@@ -178,7 +178,10 @@ bpfnetctl-build: ## Build the bpfnet diagnostic CLI
 axern-cli-install: ## Build and install the product CLI into the active Go bin directory
 	bash $(ROOTDIR)/scripts/install-axern-cli.sh
 
-go-check-architecture: axern-cli-check-architecture controld-check-architecture gatewayd-check-architecture imagemgr-check-architecture axnoded-check-architecture ## Verify Go component package boundaries
+go-check-architecture: go-check-module-graph axern-cli-check-architecture controld-check-architecture gatewayd-check-architecture imagemgr-check-architecture axnoded-check-architecture ## Verify Go component package boundaries
+
+go-check-module-graph: ## Verify acyclic production imports between Go workspace modules
+	python3 $(ROOTDIR)/scripts/verification/go-module-graph.py "$(GO)"
 
 axern-cli-check-architecture: ## Verify product CLI package boundary constraints
 	bash $(ROOTDIR)/scripts/cli-architecture-check.sh

@@ -12,11 +12,11 @@ for suite in source runtime; do
 done
 cat "${work_dir}/source" "${work_dir}/runtime" >"${work_dir}/partition"
 cmp "${work_dir}/all" "${work_dir}/partition"
-[ "$(wc -l <"${work_dir}/all" | tr -d ' ')" = 29 ]
+[ "$(wc -l <"${work_dir}/all" | tr -d ' ')" = 30 ]
 grep -Fxq controld-check-architecture "${work_dir}/source"
 # Lint includes go vet. A failing generated-source check must stop the suite
 # before any consumer compiles the checked-in protocol.
-for consumer in lint build test; do
+for consumer in go-check-module-graph lint build test; do
   awk -v consumer="${consumer}" '
     $0 == "proto-generated-check" { checked = 1 }
     $0 == consumer { found = 1; if (!checked) exit 1 }

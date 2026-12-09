@@ -12,6 +12,8 @@ Product boundaries and general design rules belong to the [Agent Contract](../AG
 - Do not downcast from an interface back to a concrete implementation in order to continue normal application flow. If implementation-specific behavior is genuinely required, introduce a narrow interface for that behavior instead.
 - Keep composition roots and API layers dependent on capabilities, while concrete stores and services implement those capabilities behind the boundary.
 
+Production imports between Go workspace modules must form an acyclic graph on each supported Linux and macOS architecture. The workspace architecture gate resolves build-constrained package imports and reports a concrete import for each edge in a cycle.
+
 ## Placement By Language
 
 | Language | Canonical location | Notes |

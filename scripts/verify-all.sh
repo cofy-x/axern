@@ -142,6 +142,7 @@ describe_step() {
     gatewayd-check-architecture) echo "Verify gatewayd package boundary constraints" ;;
     imagemgr-check-architecture) echo "Verify imagemgr package boundary constraints" ;;
     axnoded-check-architecture) echo "Verify axnoded package boundary constraints" ;;
+    go-check-module-graph) echo "Check Go workspace module import cycles" ;;
     lint) echo "Run root non-mutating lint checks" ;;
     proto-lint) echo "Run shared protobuf lint checks" ;;
     proto-generated-check) echo "Check committed protobuf generated outputs for drift" ;;
@@ -188,7 +189,7 @@ run_step() {
     agent-doc-check)
       run_cmd make agent-doc-check
       ;;
-    axern-cli-check-architecture|controld-check-architecture|gatewayd-check-architecture|imagemgr-check-architecture|axnoded-check-architecture)
+    go-check-module-graph|axern-cli-check-architecture|controld-check-architecture|gatewayd-check-architecture|imagemgr-check-architecture|axnoded-check-architecture)
       run_cmd make "$1"
       ;;
     lint)
@@ -286,6 +287,7 @@ steps=(
   axnoded-check-architecture
   proto-lint
   proto-generated-check
+  go-check-module-graph
   lint
 )
 

@@ -161,7 +161,11 @@ else
   [[ "${agent_images}" == "true" ]] && add_group agent-images
   [[ "${docs_site}" == "true" ]] && add_group docs-site
   [[ "${proto}" == "true" ]] && add_group proto
-  [[ "${root_go}" == "true" ]] && add_group go
+  if [[ "${root_go}" == true ]]; then
+    add_group go
+  elif [[ "${axnoded}" == true || "${egressd}" == true || "${bpfnet}" == true ]]; then
+    add_group go-modules
+  fi
   [[ "${axnoded}" == "true" ]] && add_group axnoded
   [[ "${egressd}" == "true" ]] && add_group egressd
   [[ "${bpfnet}" == "true" ]] && add_group bpfnet
@@ -196,6 +200,7 @@ for group in "${fast_groups[@]}"; do
     agent-images) run make agent-images-check ;;
     docs-site) run make docs-check ;;
     proto) run make -C sdk/proto lint; run make proto-generated-check ;;
+    go-modules) run make go-check-module-graph ;;
     go) run make go-check-architecture; run make test-go; run make lint-go ;;
     axnoded)
       if [[ "${root_go}" != true ]]; then run make axnoded-check-architecture; fi
