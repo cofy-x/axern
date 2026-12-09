@@ -158,24 +158,8 @@ func recordLifecycleStage(operation, stage, runtimeClass string, started time.Ti
 	if started.IsZero() {
 		return
 	}
-	result := sdkobs.ResultOK
-	errorClass := ""
-	if err != nil {
-		result = sdkobs.ResultError
-		errorClass = lifecycleErrorClass(err)
-	}
+	result, errorClass := sdkobs.RPCResult(err)
 	obsmetrics.RecordLifecycleStageDuration(operation, stage, runtimeClass, result, errorClass, time.Since(started).Seconds())
-}
-
-func lifecycleErrorClass(err error) string {
-	if err == nil {
-		return ""
-	}
-	code := grpcstatus.Code(err)
-	if code != codes.OK && code != codes.Unknown {
-		return strings.ToLower(code.String())
-	}
-	return "error"
 }
 
 func (s *nodeLifecycleServer) DeleteAllocation(ctx context.Context, req *nodelifecyclev1.DeleteAllocationRequest) (*nodelifecyclev1.DeleteAllocationResponse, error) {

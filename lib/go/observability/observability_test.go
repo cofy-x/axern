@@ -3,6 +3,7 @@ package observability
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -14,7 +15,28 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
+	grpccodes "google.golang.org/grpc/codes"
+	grpcstatus "google.golang.org/grpc/status"
 )
+
+func TestRPCResultLabels(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		result string
+		class  string
+	}{
+		{nil, "ok", ""},
+		{errors.New("local failure"), "error", "error"},
+		{grpcstatus.Error(grpccodes.Unknown, "unspecified"), "error", "error"},
+		{grpcstatus.Error(grpccodes.FailedPrecondition, "unavailable capability"), "error", "failedprecondition"},
+		{fmt.Errorf("report: %w", grpcstatus.Error(grpccodes.Unavailable, "unavailable peer")), "error", "unavailable"},
+	} {
+		result, class := RPCResult(tc.err)
+		if result != tc.result || class != tc.class {
+			t.Errorf("RPCResult(%v) = (%q, %q), want (%q, %q)", tc.err, result, class, tc.result, tc.class)
+		}
+	}
+}
 
 func TestConfigFromEnvDefaultDisabled(t *testing.T) {
 	t.Setenv(EnvEnabled, "")

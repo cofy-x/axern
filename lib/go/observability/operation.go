@@ -2,11 +2,14 @@ package observability
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
+	grpccodes "google.golang.org/grpc/codes"
+	grpcstatus "google.golang.org/grpc/status"
 )
 
 const (
@@ -16,6 +19,18 @@ const (
 	ResultTimeout = "timeout"
 	ResultExit    = "exit"
 )
+
+// RPCResult returns the bounded result and error class used by RPC stage metrics.
+func RPCResult(err error) (result, errorClass string) {
+	if err == nil {
+		return ResultOK, ""
+	}
+	code := grpcstatus.Code(err)
+	if code == grpccodes.OK || code == grpccodes.Unknown {
+		return ResultError, "error"
+	}
+	return ResultError, strings.ToLower(code.String())
+}
 
 type Instrument struct {
 	Name        string

@@ -201,29 +201,13 @@ func recordNodeLifecycleRPCStage(ctx context.Context, operation, stage string, s
 	if started.IsZero() {
 		return
 	}
-	result := sdkobs.ResultOK
-	errorClass := ""
-	if err != nil {
-		result = sdkobs.ResultError
-		errorClass = nodeLifecycleErrorClass(err)
-	}
+	result, errorClass := sdkobs.RPCResult(err)
 	sdkobs.DurationHistogram(ctrlobs.MetricNodeLifecycleRPCDuration.Name, ctrlobs.MetricNodeLifecycleRPCDuration.Description).RecordDuration(ctx, time.Since(started),
 		attribute.String(sdkobs.AttrOperation, operation),
 		attribute.String(sdkobs.AttrStage, stage),
 		attribute.String(sdkobs.AttrResult, result),
 		attribute.String(sdkobs.AttrErrorClass, errorClass),
 	)
-}
-
-func nodeLifecycleErrorClass(err error) string {
-	if err == nil {
-		return ""
-	}
-	code := grpcstatus.Code(err)
-	if code != codes.OK && code != codes.Unknown {
-		return strings.ToLower(code.String())
-	}
-	return "error"
 }
 
 func workspaceCleanupReceipt(binding *privatenodev1.WorkspaceBinding, allocationID string) *privatenodev1.WorkspaceCleanupReceipt {
