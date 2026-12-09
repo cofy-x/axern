@@ -148,14 +148,14 @@ func TestParseExecRequestRejectsEmptyCommand(t *testing.T) {
 func TestPortableTerminalName(t *testing.T) {
 	t.Parallel()
 	tests := map[string]string{
-		"":                   defaultTerminalName,
+		"":                   "xterm-256color",
 		"xterm-256color":     "xterm-256color",
 		"screen-256color":    "screen-256color",
 		"tmux-256color":      "tmux-256color",
-		"xterm-ghostty":      defaultTerminalName,
-		"xterm-kitty":        defaultTerminalName,
-		"bad term":           defaultTerminalName,
-		"xterm;touch /tmp/x": defaultTerminalName,
+		"xterm-ghostty":      "xterm-256color",
+		"xterm-kitty":        "xterm-256color",
+		"bad term":           "xterm-256color",
+		"xterm;touch /tmp/x": "xterm-256color",
 	}
 	for in, want := range tests {
 		if got := portableTerminalName(in); got != want {

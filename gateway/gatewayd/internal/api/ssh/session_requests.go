@@ -1,9 +1,9 @@
 package sshapi
 
 import (
-	"path/filepath"
 	"strings"
 
+	term "github.com/cofy-x/axern/gateway/gatewayd/internal/application/terminal"
 	gossh "golang.org/x/crypto/ssh"
 )
 
@@ -126,7 +126,7 @@ func parseShellCommand(command string) ([]string, bool) {
 	if len(fields) == 0 || len(fields) > 2 {
 		return nil, false
 	}
-	if !isSupportedShell(fields[0]) {
+	if !term.SupportsShell(fields[0]) {
 		return nil, false
 	}
 	if len(fields) == 2 && fields[1] != "-l" && fields[1] != "--login" {
@@ -135,36 +135,25 @@ func parseShellCommand(command string) ([]string, bool) {
 	return append([]string(nil), fields...), true
 }
 
-func isSupportedShell(shell string) bool {
-	switch filepath.Base(shell) {
-	case "sh", "bash", "ash", "dash", "zsh":
-		return true
-	default:
-		return false
+func portableTerminalName(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return term.DefaultTerm
 	}
-}
-
-const defaultTerminalName = "xterm-256color"
-
-func portableTerminalName(term string) string {
-	term = strings.TrimSpace(term)
-	if term == "" {
-		return defaultTerminalName
+	if len(name) > 64 {
+		return term.DefaultTerm
 	}
-	if len(term) > 64 {
-		return defaultTerminalName
-	}
-	for _, r := range term {
+	for _, r := range name {
 		switch {
 		case r >= 'a' && r <= 'z':
 		case r >= 'A' && r <= 'Z':
 		case r >= '0' && r <= '9':
 		case r == '-' || r == '_' || r == '+':
 		default:
-			return defaultTerminalName
+			return term.DefaultTerm
 		}
 	}
-	switch term {
+	switch name {
 	case "ansi",
 		"linux",
 		"screen",
@@ -176,8 +165,8 @@ func portableTerminalName(term string) string {
 		"xterm",
 		"xterm-color",
 		"xterm-256color":
-		return term
+		return name
 	default:
-		return defaultTerminalName
+		return term.DefaultTerm
 	}
 }
