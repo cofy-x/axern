@@ -104,9 +104,9 @@ func (s *PGStore) upsert(ctx context.Context, params nodeUpsertParams) (*nodeker
 		}
 	}
 
-	record, err := loadNodeRecord(ctx, tx, nodeID)
+	record, err := ScanRecord(tx.QueryRow(ctx, RecordSelect+` WHERE n.node_id = $1`, nodeID))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("load node record: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("commit node tx: %w", err)

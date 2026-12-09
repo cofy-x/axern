@@ -10,10 +10,10 @@ import (
 	nodekernel "github.com/cofy-x/axern/control/controld/internal/kernel/node"
 	placementkernel "github.com/cofy-x/axern/control/controld/internal/kernel/placement"
 	resourcekernel "github.com/cofy-x/axern/control/controld/internal/kernel/resource"
+	pgnodes "github.com/cofy-x/axern/control/controld/internal/postgres/nodes"
 	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 	"github.com/jackc/pgx/v5"
-	"google.golang.org/protobuf/encoding/protojson"
 )
 
 func lockCandidateNodes(ctx context.Context, tx pgx.Tx, candidates []*placementkernel.Candidate) (map[string]*nodekernel.Record, error) {
@@ -21,11 +21,7 @@ func lockCandidateNodes(ctx context.Context, tx pgx.Tx, candidates []*placementk
 	if len(nodeIDs) == 0 {
 		return nil, nil
 	}
-	rows, err := tx.Query(ctx, `
-		SELECT n.node_id, n.node_target, n.lifecycle_status, n.admitted_at, n.last_heartbeat_at,
-		       n.retired_at, n.retired_reason, s.summary
-		FROM nodes n
-		LEFT JOIN node_summaries s ON s.node_id = n.node_id
+	rows, err := tx.Query(ctx, pgnodes.RecordSelect+`
 		WHERE n.node_id = ANY($1::text[])
 		ORDER BY n.node_id
 		FOR UPDATE OF n
@@ -37,26 +33,11 @@ func lockCandidateNodes(ctx context.Context, tx pgx.Tx, candidates []*placementk
 
 	locked := make(map[string]*nodekernel.Record, len(nodeIDs))
 	for rows.Next() {
-		var record nodekernel.Record
-		var summaryJSON []byte
-		var lastHeartbeatAt *time.Time
-		var retiredAt *time.Time
-		if err := rows.Scan(&record.NodeID, &record.NodeTarget, &record.Lifecycle, &record.AdmittedAt, &lastHeartbeatAt, &retiredAt, &record.RetiredReason, &summaryJSON); err != nil {
+		record, err := pgnodes.ScanRecord(rows)
+		if err != nil {
 			return nil, fmt.Errorf("scan locked placement candidate: %w", err)
 		}
-		if lastHeartbeatAt != nil {
-			record.LastHeartbeatAt = *lastHeartbeatAt
-		}
-		if retiredAt != nil {
-			record.RetiredAt = *retiredAt
-		}
-		if len(summaryJSON) > 0 {
-			record.Summary = &nodev1.NodeSummary{}
-			if err := protojson.Unmarshal(summaryJSON, record.Summary); err != nil {
-				return nil, fmt.Errorf("unmarshal locked node summary: %w", err)
-			}
-		}
-		locked[record.NodeID] = &record
+		locked[record.NodeID] = record
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate locked placement candidates: %w", err)

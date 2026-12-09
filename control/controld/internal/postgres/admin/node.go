@@ -12,13 +12,12 @@ import (
 
 	adminkernel "github.com/cofy-x/axern/control/controld/internal/kernel/admin"
 	nodekernel "github.com/cofy-x/axern/control/controld/internal/kernel/node"
-	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
+	pgnodes "github.com/cofy-x/axern/control/controld/internal/postgres/nodes"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 	tunnelv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
 )
 
 func (s *Store) AdmitNode(ctx context.Context, req adminkernel.AdmitNodeRequest) (*nodekernel.Record, error) {
@@ -113,11 +112,7 @@ func (s *Store) BootstrapNode(ctx context.Context, req adminkernel.AdmitNodeRequ
 }
 
 func (s *Store) ListNodes(ctx context.Context, filter adminkernel.NodeListFilter) ([]*nodekernel.Record, error) {
-	query := `
-		SELECT n.node_id, n.node_target, n.lifecycle_status, n.admitted_at, n.last_heartbeat_at,
-		       n.retired_at, n.retired_reason, s.summary
-		FROM nodes n
-		LEFT JOIN node_summaries s ON s.node_id = n.node_id`
+	query := pgnodes.RecordSelect
 	args := make([]any, 0, 1)
 	if filter.Lifecycle != "" {
 		query += " WHERE n.lifecycle_status = $1"
@@ -218,42 +213,17 @@ func requireNodeRetirementClear(ctx context.Context, tx pgx.Tx, req adminkernel.
 	return nil
 }
 
-type adminNodeScanner interface {
-	Scan(...any) error
-}
-
 func loadAdminNode(ctx context.Context, tx pgx.Tx, nodeID string) (*nodekernel.Record, error) {
-	return scanAdminNode(tx.QueryRow(ctx, `
-		SELECT n.node_id, n.node_target, n.lifecycle_status, n.admitted_at, n.last_heartbeat_at,
-		       n.retired_at, n.retired_reason, s.summary
-		FROM nodes n
-		LEFT JOIN node_summaries s ON s.node_id = n.node_id
-		WHERE n.node_id = $1
-	`, nodeID))
+	return scanAdminNode(tx.QueryRow(ctx, pgnodes.RecordSelect+` WHERE n.node_id = $1`, nodeID))
 }
 
-func scanAdminNode(row adminNodeScanner) (*nodekernel.Record, error) {
-	var record nodekernel.Record
-	var summaryJSON []byte
-	var lastHeartbeatAt *time.Time
-	var retiredAt *time.Time
-	if err := row.Scan(&record.NodeID, &record.NodeTarget, &record.Lifecycle, &record.AdmittedAt, &lastHeartbeatAt, &retiredAt, &record.RetiredReason, &summaryJSON); err != nil {
+func scanAdminNode(row pgx.Row) (*nodekernel.Record, error) {
+	record, err := pgnodes.ScanRecord(row)
+	if err != nil {
 		return nil, fmt.Errorf("scan admin node: %w", err)
 	}
-	if lastHeartbeatAt != nil {
-		record.LastHeartbeatAt = *lastHeartbeatAt
-	}
-	if retiredAt != nil {
-		record.RetiredAt = *retiredAt
-	}
-	if len(summaryJSON) > 0 {
-		record.Summary = &nodev1.NodeSummary{}
-		if err := protojson.Unmarshal(summaryJSON, record.Summary); err != nil {
-			return nil, fmt.Errorf("unmarshal admin node summary: %w", err)
-		}
-	}
 	record.RetiredReason = strings.TrimSpace(record.RetiredReason)
-	return &record, nil
+	return record, nil
 }
 
 // RevokeNode withdraws authority without claiming that runtime resources are
