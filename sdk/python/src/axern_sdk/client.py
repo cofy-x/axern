@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from contextlib import closing
 from collections.abc import Generator, Iterable
 from typing import BinaryIO, Callable, TypeVar
 
@@ -381,11 +382,10 @@ class AxernClient:
         if snapshot := rootfs_snapshot_result(run_id, run):
             return snapshot
         remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
-        for updated in self.watch_run(
-            run_id, after_version=run.version, timeout=remaining
-        ):
-            if snapshot := rootfs_snapshot_result(run_id, updated):
-                return snapshot
+        with closing(self.watch_run(run_id, after_version=run.version, timeout=remaining)) as watch:
+            for updated in watch:
+                if snapshot := rootfs_snapshot_result(run_id, updated):
+                    return snapshot
         raise SandboxLifecycleError(
             f"run {run_id} watch ended before the rootfs snapshot was finalized"
         )
@@ -461,11 +461,10 @@ class AxernClient:
         if run_is_terminal(run):
             return run
         remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
-        for updated in self.watch_run(
-            run_id, after_version=run.version, timeout=remaining
-        ):
-            if run_is_terminal(updated):
-                return updated
+        with closing(self.watch_run(run_id, after_version=run.version, timeout=remaining)) as watch:
+            for updated in watch:
+                if run_is_terminal(updated):
+                    return updated
         raise SandboxLifecycleError(f"run {run_id} watch ended before a terminal state")
 
     def allocation(self, allocation_id: str):

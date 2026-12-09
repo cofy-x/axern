@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import aclosing
 from collections.abc import AsyncGenerator, Iterable
 from typing import Awaitable, BinaryIO, TypeVar
 
@@ -471,11 +472,10 @@ class AsyncAxernClient:
         if snapshot := rootfs_snapshot_result(run_id, run):
             return snapshot
         remaining = None if deadline is None else max(0.0, deadline - loop.time())
-        async for updated in self.watch_run(
-            run_id, after_version=run.version, timeout=remaining
-        ):
-            if snapshot := rootfs_snapshot_result(run_id, updated):
-                return snapshot
+        async with aclosing(self.watch_run(run_id, after_version=run.version, timeout=remaining)) as watch:
+            async for updated in watch:
+                if snapshot := rootfs_snapshot_result(run_id, updated):
+                    return snapshot
         raise SandboxLifecycleError(
             f"run {run_id} watch ended before the rootfs snapshot was finalized"
         )
@@ -554,11 +554,10 @@ class AsyncAxernClient:
         if run_is_terminal(run):
             return run
         remaining = None if deadline is None else max(0.0, deadline - loop.time())
-        async for updated in self.watch_run(
-            run_id, after_version=run.version, timeout=remaining
-        ):
-            if run_is_terminal(updated):
-                return updated
+        async with aclosing(self.watch_run(run_id, after_version=run.version, timeout=remaining)) as watch:
+            async for updated in watch:
+                if run_is_terminal(updated):
+                    return updated
         raise SandboxLifecycleError(f"run {run_id} watch ended before a terminal state")
 
     def allocation(self, allocation_id: str):
