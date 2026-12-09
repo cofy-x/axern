@@ -3,6 +3,7 @@ package pgsecret
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -16,7 +17,7 @@ import (
 func (s *Store) Get(ctx context.Context, id string) (*secretv1.Secret, bool, error) {
 	secret, _, err := s.getRecord(ctx, strings.TrimSpace(id))
 	if err != nil {
-		if errorsIsNoRows(err) {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, false, nil
 		}
 		return nil, false, err
@@ -58,7 +59,7 @@ func (s *Store) List(ctx context.Context, filter *secretv1.SecretListFilter) ([]
 
 func (s *Store) Delete(ctx context.Context, id string) (*secretv1.Secret, bool, error) {
 	var deleted *secretv1.Secret
-	err := withTx(ctx, s.db, func(tx pgx.Tx) error {
+	err := s.db.WithTx(ctx, "tx", func(tx pgx.Tx) error {
 		record, _, err := getRecordTx(ctx, tx, strings.TrimSpace(id))
 		if err != nil {
 			return err
@@ -70,7 +71,7 @@ func (s *Store) Delete(ctx context.Context, id string) (*secretv1.Secret, bool, 
 		return nil
 	})
 	if err != nil {
-		if errorsIsNoRows(err) {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, false, nil
 		}
 		if postgres.IsForeignKeyViolation(err) {

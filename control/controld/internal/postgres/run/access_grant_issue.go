@@ -22,7 +22,7 @@ func (s *Store) IssueAllocationAccessGrant(ctx context.Context, allocationID str
 		ttl = defaultAllocationAccessGrantTTL
 	}
 	var grant *accessgrantkernel.IssuedGrant
-	err := s.withTx(ctx, func(tx pgx.Tx) error {
+	err := s.db.WithTx(ctx, runTransaction, func(tx pgx.Tx) error {
 		alloc, err := s.currentAllocation(ctx, tx, allocationID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return grpcstatus.Errorf(codes.NotFound, "allocation %q not found", allocationID)

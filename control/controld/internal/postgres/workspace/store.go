@@ -55,18 +55,6 @@ func scan(row pgx.Row) (*workspacekernel.Record, error) {
 	return r, nil
 }
 
-func (s *Store) withTx(ctx context.Context, fn func(pgx.Tx) error) error {
-	tx, err := s.db.Pool().Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if err := fn(tx); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
-}
-
 func (s *Store) CreateWorkspace(ctx context.Context, req *workspacev1.CreateWorkspaceRequest, now time.Time) (*workspacev1.Workspace, error) {
 	if req.GetCapacityBytes() <= 0 || req.GetCapacityBytes()%512 != 0 || req.GetInodeLimit() <= 0 {
 		return nil, grpcstatus.Error(codes.InvalidArgument, "positive 512-byte-aligned Workspace capacity_bytes and positive inode_limit are required")
@@ -84,7 +72,7 @@ func (s *Store) CreateWorkspace(ctx context.Context, req *workspacev1.CreateWork
 	}
 	started := time.Now()
 	var out *workspacev1.Workspace
-	err := s.withTx(ctx, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, s.db.Pool(), func(tx pgx.Tx) error {
 		if _, err := pgnamespace.LockQuotaRows(ctx, tx, namespace); err != nil {
 			return err
 		}
@@ -203,7 +191,7 @@ func (s *Store) DeleteWorkspace(ctx context.Context, id string, now time.Time) (
 	id = strings.TrimSpace(id)
 	var out *workspacev1.Workspace
 	started := time.Now()
-	err := s.withTx(ctx, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, s.db.Pool(), func(tx pgx.Tx) error {
 		var namespace, nodeID string
 		if err := tx.QueryRow(ctx, `SELECT namespace,node_id FROM workspaces WHERE workspace_id=$1`, strings.TrimSpace(id)).Scan(&namespace, &nodeID); errors.Is(err, pgx.ErrNoRows) {
 			return grpcstatus.Error(codes.NotFound, "Workspace not found")

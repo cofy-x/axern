@@ -21,7 +21,7 @@ func NewPGStore(db *postgres.DB) *PGStore {
 func (s *PGStore) Cleanup(ctx context.Context, cfg retention.Config, now time.Time) (retention.Result, error) {
 	cfg = retention.NormalizeConfig(cfg)
 	var result retention.Result
-	err := s.withTx(ctx, func(tx pgx.Tx) error {
+	err := s.db.WithTx(ctx, "retention tx", func(tx pgx.Tx) error {
 		locked, lockErr := s.tryAdvisoryLock(ctx, tx)
 		if lockErr != nil {
 			return lockErr

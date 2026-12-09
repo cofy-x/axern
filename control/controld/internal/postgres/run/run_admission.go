@@ -43,7 +43,7 @@ func (s *Store) AdmitRun(ctx context.Context, params runkernel.AdmitRunParams, n
 		quotaRejection *grpcstatus.Status
 	)
 	started := time.Now()
-	err := s.withTx(ctx, func(tx pgx.Tx) error {
+	err := s.db.WithTx(ctx, runTransaction, func(tx pgx.Tx) error {
 		currentEnvironment, err := scanEnvironment(tx.QueryRow(ctx, environmentSelectSQL()+` WHERE environment_id = $1 FOR SHARE`, params.Environment.GetID()))
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {

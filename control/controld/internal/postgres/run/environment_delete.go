@@ -14,7 +14,7 @@ import (
 
 func (s *Store) DeleteEnvironment(ctx context.Context, id string) (*environmentv1.Environment, error) {
 	var env *environmentv1.Environment
-	err := s.withTx(ctx, func(tx pgx.Tx) error {
+	err := s.db.WithTx(ctx, runTransaction, func(tx pgx.Tx) error {
 		var err error
 		env, err = scanEnvironment(tx.QueryRow(ctx, environmentSelectSQL()+` WHERE environment_id = $1 FOR UPDATE`, strings.TrimSpace(id)))
 		if errors.Is(err, pgx.ErrNoRows) {
