@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/cofy-x/axern/control/controld/internal/kernel/pagecursor"
 	runkernel "github.com/cofy-x/axern/control/controld/internal/kernel/run"
+	"github.com/cofy-x/axern/control/controld/internal/postgres"
 	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/grpc/codes"
@@ -51,62 +51,34 @@ func (s *Store) WatchRun(ctx context.Context, id string, afterVersion int64) (*r
 }
 
 func (s *Store) ListRuns(ctx context.Context, filter *runv1.RunListFilter) ([]*runv1.Run, string, error) {
-	if filter == nil {
-		filter = &runv1.RunListFilter{}
-	}
-	cursor, err := pagecursor.Decode(filter.GetCursor())
+	page, err := postgres.NewListPage(filter, "r.created_at", "r.run_id")
 	if err != nil {
 		return nil, "", err
 	}
 	query := runSelectSQL() + ` WHERE TRUE`
-	args := make([]any, 0, 6)
-	add := func(value any) string {
-		args = append(args, value)
-		return fmt.Sprintf("$%d", len(args))
-	}
 	if namespace := strings.TrimSpace(filter.GetNamespace()); namespace != "" {
-		query += ` AND r.namespace = ` + add(namespace)
+		query += ` AND r.namespace = @namespace`
+		page.Args["namespace"] = namespace
 	}
 	if len(filter.GetStatuses()) > 0 {
 		statuses := make([]string, 0, len(filter.GetStatuses()))
 		for _, status := range filter.GetStatuses() {
 			statuses = append(statuses, status.String())
 		}
-		query += ` AND r.status = ANY(` + add(statuses) + `)`
+		query += ` AND r.status = ANY(@statuses)`
+		page.Args["statuses"] = statuses
 	}
 	if len(filter.GetLabels()) > 0 {
 		labels, marshalErr := json.Marshal(filter.GetLabels())
 		if marshalErr != nil {
 			return nil, "", fmt.Errorf("marshal run label filter: %w", marshalErr)
 		}
-		query += ` AND r.labels @> ` + add(string(labels)) + `::jsonb`
+		query += ` AND r.labels @> @labels::jsonb`
+		page.Args["labels"] = string(labels)
 	}
-	if !cursor.CreatedAt.IsZero() {
-		query += ` AND (r.created_at, r.run_id) < (` + add(cursor.CreatedAt) + `, ` + add(cursor.ID) + `)`
-	}
-	pageSize := pagecursor.PageSize(filter.GetPageSize())
-	query += ` ORDER BY r.created_at DESC, r.run_id DESC LIMIT ` + add(pageSize+1)
-	rows, err := s.db.Pool().Query(ctx, query, args...)
+	rows, err := s.db.Pool().Query(ctx, query+page.Clause, page.Args)
 	if err != nil {
 		return nil, "", fmt.Errorf("query runs: %w", err)
 	}
-	defer rows.Close()
-	out := make([]*runv1.Run, 0)
-	for rows.Next() {
-		run, err := scanRun(rows)
-		if err != nil {
-			return nil, "", err
-		}
-		out = append(out, run)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, "", err
-	}
-	nextCursor := ""
-	if len(out) > pageSize {
-		out = out[:pageSize]
-		last := out[len(out)-1]
-		nextCursor = pagecursor.Encode(last.GetCreatedAt().AsTime(), last.GetID())
-	}
-	return out, nextCursor, nil
+	return postgres.CollectPage(page, rows, scanRun)
 }
