@@ -284,9 +284,9 @@ steps=(
   gatewayd-check-architecture
   imagemgr-check-architecture
   axnoded-check-architecture
-  lint
   proto-lint
   proto-generated-check
+  lint
 )
 
 if [ "${include_proto_breaking}" = true ]; then

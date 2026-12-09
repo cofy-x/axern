@@ -14,6 +14,15 @@ cat "${work_dir}/source" "${work_dir}/runtime" >"${work_dir}/partition"
 cmp "${work_dir}/all" "${work_dir}/partition"
 [ "$(wc -l <"${work_dir}/all" | tr -d ' ')" = 29 ]
 grep -Fxq controld-check-architecture "${work_dir}/source"
+# Lint includes go vet. A failing generated-source check must stop the suite
+# before any consumer compiles the checked-in protocol.
+for consumer in lint build test; do
+  awk -v consumer="${consumer}" '
+    $0 == "proto-generated-check" { checked = 1 }
+    $0 == consumer { found = 1; if (!checked) exit 1 }
+    END { if (!found) exit 1 }
+  ' "${work_dir}/source" || { echo "proto-generated-check must precede ${consumer}" >&2; exit 1; }
+done
 [ "$(head -1 "${work_dir}/runtime")" = axern-cli-e2e ]
 # The runtime runner must build its own host executables, not depend on files
 # left by the source suite on another runner.
