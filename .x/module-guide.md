@@ -30,7 +30,7 @@ Use this page to identify the owner of a task and then switch to that module's l
 
 | Area | Responsibility | Context |
 | :-- | :-- | :-- |
-| `internal/proto` | Generated private Go RPCs and the repository-internal cold restore plan used by control and node maintenance | [RPC sources](../sdk/proto/README.md), [restore plan](../internal/proto/nativebackup/restore.go) |
+| `internal/proto` | Private Go RPCs, shared Allocation report and mount target rules, and the cold restore plan | [RPC sources](../sdk/proto/README.md), [report bounds](../internal/proto/nodereport/allocation.go), [mount targets](../internal/proto/mounttarget/target.go), [restore plan](../internal/proto/nativebackup/restore.go) |
 | `lib/go` | Internal Go libraries shared by platform components | [README](../lib/go/README.md) |
 | `images/agents` | Layered workload images with shared development tools and official Agent programs | [README](../images/agents/README.md) |
 | `deploy/` | Native single-host installation, Compose, kind, images, and cloud-neutral Helm deployments | [Native installation](../deploy/standalone/INSTALL.md), [local deployment](../deploy/local/README.md), [Helm chart](../deploy/helm/axern/README.md) |

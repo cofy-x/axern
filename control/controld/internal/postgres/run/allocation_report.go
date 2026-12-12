@@ -10,6 +10,7 @@ import (
 
 	allocationkernel "github.com/cofy-x/axern/control/controld/internal/kernel/allocation"
 	pgallocation "github.com/cofy-x/axern/control/controld/internal/postgres/allocation"
+	pgrunstatus "github.com/cofy-x/axern/control/controld/internal/postgres/run/status"
 	pgtunnel "github.com/cofy-x/axern/control/controld/internal/postgres/tunnel"
 	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
@@ -63,18 +64,13 @@ func (s *Store) BatchReportAllocationLifecycle(ctx context.Context, nodeID strin
 			`, alloc.allocationID, persistedState.String(), now.UTC(), commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_STARTING.String(), commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_ACTIVE.String(), nodeActiveAt); err != nil {
 				return fmt.Errorf("update allocation lifecycle: %w", err)
 			}
-			if _, err := tx.Exec(ctx, `
-			UPDATE runs
-			SET status = $2, exit_code = $3, diagnostic_code = $4, message = $5,
-				version = version + 1, updated_at = $6
-			WHERE run_id = $1 AND status <> ALL($7::text[])
-			`, alloc.runID, runStatus.String(), obs.ExitCode, diagnosticCode.String(), message, now.UTC(), runstate.TerminalNames()); err != nil {
+			if err := pgrunstatus.Report(ctx, tx, alloc.runID, pgrunstatus.Observation{
+				Status:   runStatus,
+				ExitCode: obs.ExitCode, DiagnosticCode: diagnosticCode, Message: message,
+			}, now); err != nil {
 				return fmt.Errorf("update run status: %w", err)
 			}
 			if runstate.IsTerminal(runStatus) {
-				if err := deleteRunSecretReferences(ctx, tx, alloc.runID); err != nil {
-					return err
-				}
 				if err := pgtunnel.RevokeActiveForAllocationsTx(ctx, tx, pgtunnel.RevokeActiveForAllocationsRequest{
 					AllocationIDs: []string{alloc.allocationID},
 					Reason:        "run allocation terminated",

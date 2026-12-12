@@ -9,7 +9,6 @@ import (
 
 	apipb "github.com/cofy-x/axern/runtime/axnoded/internal/apipb/v1"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/contract"
-	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/internal/execflow"
 	runtimeoci "github.com/cofy-x/axern/runtime/axnoded/internal/runtime/oci"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/sandboxd/wire"
 	"github.com/cofy-x/axern/runtime/axnoded/pkg/errord"
@@ -33,7 +32,7 @@ func ExecContainer(ctx context.Context, request *apipb.ExecContainerRequest, opt
 	started, err := client.StartProcess(ctx, ProcessStartRequest{
 		Args:          request.GetCommand(),
 		Cwd:           request.GetCwd(),
-		Env:           processEnvList(execflow.KeyValueMap(request.GetEnvs())),
+		Env:           requestEnvList(request.GetEnvs()),
 		User:          request.GetUser(),
 		CaptureOutput: true,
 		Terminal:      request.GetTty(),
@@ -56,6 +55,16 @@ func ExecContainer(ctx context.Context, request *apipb.ExecContainerRequest, opt
 		StdoutTruncated: status.StdoutTruncated,
 		StderrTruncated: status.StderrTruncated,
 	}, nil
+}
+
+func requestEnvList(entries []*apipb.KeyValue) []string {
+	env := make(map[string]string, len(entries))
+	for _, entry := range entries {
+		if key := entry.GetKey(); key != "" {
+			env[key] = entry.GetValue()
+		}
+	}
+	return processEnvList(env)
 }
 
 func processEnvList(values map[string]string) []string {

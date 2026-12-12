@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cofy-x/axern/sdk/go/clientconfig"
 	"github.com/cofy-x/axern/sdk/go/internal/tunnelrelay"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -190,6 +191,7 @@ func TestSandboxOpenTunnelLifecycle(t *testing.T) {
 	client, err := NewClient(
 		ctx,
 		"bufnet",
+		WithTLS("", "", "", "relay.example.com"),
 		WithDialOptions(
 			grpc.WithContextDialer(dialer),
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -200,7 +202,6 @@ func TestSandboxOpenTunnelLifecycle(t *testing.T) {
 		t.Fatalf("new client: %v", err)
 	}
 	defer client.Close()
-	client.relayOptions.Insecure = true
 
 	connectorConfigs := make(chan tunnelrelay.ConnectorConfig, 1)
 	previousRunner := tunnelConnectorRunner
@@ -253,8 +254,12 @@ func TestSandboxOpenTunnelLifecycle(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatalf("connector runner was not called: %v", ctx.Err())
 	}
-	if config.SessionID != "tun-1" || config.ClientEdgeTarget != "gateway.example:25000" || config.ClientToken != "client-token" || config.LocalTarget != "127.0.0.1:8080" || !config.RelayInsecure || config.ProxyMode != ProxyModeDirect || config.MaxStreams != 7 {
+	if config.SessionID != "tun-1" || config.ClientEdgeTarget != "gateway.example:25000" || config.ClientToken != "client-token" || config.LocalTarget != "127.0.0.1:8080" || config.MaxStreams != 7 {
 		t.Fatalf("unexpected connector config: %+v", config)
+	}
+	wantTransport := tunnelrelay.Transport{TLS: clientconfig.TLS{ServerName: "relay.example.com"}, NoProxy: true}
+	if config.Transport != wantTransport {
+		t.Fatalf("connector transport = %+v, want %+v", config.Transport, wantTransport)
 	}
 	metadata, err := sandbox.Metadata()
 	if err != nil {

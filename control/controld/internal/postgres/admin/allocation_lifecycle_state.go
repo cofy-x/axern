@@ -9,6 +9,7 @@ import (
 
 	allocationkernel "github.com/cofy-x/axern/control/controld/internal/kernel/allocation"
 	pgallocation "github.com/cofy-x/axern/control/controld/internal/postgres/allocation"
+	pgrunstatus "github.com/cofy-x/axern/control/controld/internal/postgres/run/status"
 	pgtunnel "github.com/cofy-x/axern/control/controld/internal/postgres/tunnel"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
@@ -69,15 +70,11 @@ func failRunLifecycleRetry(ctx context.Context, tx pgx.Tx, item allocationkernel
 	`, item.AllocationID, commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_RELEASING.String(), now.UTC(), item.RunID); err != nil {
 		return fmt.Errorf("fail run allocation: %w", err)
 	}
-	tag, err := tx.Exec(ctx, `
-		UPDATE runs
-		SET status = $2, diagnostic_code = $3, message = $4, version = version + 1, updated_at = $5
-		WHERE run_id = $1 AND status <> ALL($6::text[])
-	`, item.RunID, runv1.RunStatus_RUN_STATUS_FAILED.String(), commonv1.WorkloadDiagnosticCode_WORKLOAD_DIAGNOSTIC_CODE_RUNTIME_START_ERROR.String(), strings.TrimSpace(message), now.UTC(), runstate.TerminalNames())
+	updated, err := pgrunstatus.FailStartup(ctx, tx, item.RunID, strings.TrimSpace(message), now)
 	if err != nil {
 		return fmt.Errorf("fail run lifecycle retry: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
+	if !updated {
 		return grpcstatus.Errorf(codes.FailedPrecondition, "run allocation lifecycle retry %q cannot be failed because the run is already terminal", item.AllocationID)
 	}
 	if err := pgallocation.RevokeExecutionAccessGrants(ctx, tx, item.AllocationID); err != nil {

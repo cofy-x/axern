@@ -5,26 +5,12 @@ import (
 	"path"
 	"strings"
 
+	"github.com/cofy-x/axern/internal/proto/mounttarget"
 	runtime "github.com/cofy-x/axern/runtime/axnoded/internal/apipb/v1"
 	environmentcache "github.com/cofy-x/axern/runtime/axnoded/internal/environmentcache"
 	"github.com/cofy-x/axern/runtime/axnoded/pkg/errord"
 	"github.com/sirupsen/logrus"
 )
-
-var protectedImageMountTargets = map[string]struct{}{
-	"/":      {},
-	"/bin":   {},
-	"/dev":   {},
-	"/etc":   {},
-	"/lib":   {},
-	"/lib64": {},
-	"/mnt":   {},
-	"/proc":  {},
-	"/run":   {},
-	"/sbin":  {},
-	"/sys":   {},
-	"/usr":   {},
-}
 
 func (h *Controller) resolveImageMounts(request *runtime.StartRequest) ([]*runtime.Mount, func(), error) {
 	if request == nil || len(request.GetImageMounts()) == 0 {
@@ -99,11 +85,11 @@ func validateImageMountTargets(request *runtime.StartRequest) error {
 		if target == "." || !strings.HasPrefix(target, "/") || pathHasParentReference(rawTarget) {
 			return fmt.Errorf("image mount target %q must be an absolute container path below /: %w", rawTarget, errord.ErrInvalidArgument)
 		}
-		if protectedImageMountTarget(target) {
+		if mounttarget.ProtectedForImage(target) {
 			return fmt.Errorf("image mount target %q is protected: %w", target, errord.ErrInvalidArgument)
 		}
 		for existing := range seen {
-			if containerPathsOverlap(existing, target) {
+			if mounttarget.Overlaps(existing, target) {
 				return fmt.Errorf("image mount target %q overlaps image mount target %q: %w", target, existing, errord.ErrInvalidArgument)
 			}
 		}
@@ -118,22 +104,13 @@ func validateImageMountTargets(request *runtime.StartRequest) error {
 				continue
 			}
 			secretTarget := path.Clean(strings.TrimSpace(secretFile.GetPath()))
-			if containerPathsOverlap(target, secretTarget) {
+			if mounttarget.Overlaps(target, secretTarget) {
 				return fmt.Errorf("image mount target %q overlaps secret file target %q: %w", target, secretTarget, errord.ErrInvalidArgument)
 			}
 		}
 		seen[target] = struct{}{}
 	}
 	return nil
-}
-
-func protectedImageMountTarget(target string) bool {
-	for protected := range protectedImageMountTargets {
-		if containerPathsOverlap(target, protected) {
-			return true
-		}
-	}
-	return false
 }
 
 func validateImageMountTargetDoesNotOverlapMounts(target string, mounts []*runtime.Mount) error {
@@ -145,7 +122,7 @@ func validateImageMountTargetDoesNotOverlapMounts(target string, mounts []*runti
 		if other == "." || other == "" {
 			continue
 		}
-		if containerPathsOverlap(target, other) {
+		if mounttarget.Overlaps(target, other) {
 			return fmt.Errorf("image mount target %q overlaps sandbox mount target %q: %w", target, other, errord.ErrInvalidArgument)
 		}
 	}
@@ -159,12 +136,6 @@ func pathHasParentReference(value string) bool {
 		}
 	}
 	return false
-}
-
-func containerPathsOverlap(a, b string) bool {
-	a = path.Clean(a)
-	b = path.Clean(b)
-	return a == b || strings.HasPrefix(a, b+"/") || strings.HasPrefix(b, a+"/")
 }
 
 func releaseImageMountRoots(roots []*environmentcache.RootFS) {

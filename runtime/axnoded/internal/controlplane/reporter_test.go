@@ -197,8 +197,17 @@ func TestReporterAllocationLifecycleStatePreservesObservedSemantics(t *testing.T
 		control:         fakeNodeControlProvider{client: client},
 		lifecycleOutbox: outbox,
 	}
-	r.ensureLifecycleBatcher().Start()
-	defer r.ensureLifecycleBatcher().Stop()
+	for _, state := range []commonv1.AllocationLifecycleState{
+		commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_UNSPECIFIED,
+		commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_BOUND,
+		commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_RELEASING,
+		commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_RELEASED,
+		commonv1.AllocationLifecycleState(999),
+	} {
+		if err := r.ReportAllocationLifecycle(AllocationLifecycleReport{AllocationID: "invalid", State: state}); err == nil {
+			t.Fatalf("report state %v: expected rejection", state)
+		}
+	}
 
 	observedAt := time.Date(2026, 4, 25, 12, 0, 0, 0, time.UTC)
 	r.ReportAllocationLifecycle(AllocationLifecycleReport{
@@ -218,6 +227,13 @@ func TestReporterAllocationLifecycleStatePreservesObservedSemantics(t *testing.T
 		ObservedAt:     observedAt,
 	})
 
+	if err := r.ReportAllocationLifecycle(AllocationLifecycleReport{
+		AllocationID: "alloc-3", State: commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_STARTING, ObservedAt: observedAt,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r.ensureLifecycleBatcher().Start()
+	defer r.ensureLifecycleBatcher().Stop()
 	awaitStatusCalls(t, fake, 1)
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
@@ -239,8 +255,11 @@ func TestReporterAllocationLifecycleStatePreservesObservedSemantics(t *testing.T
 		t.Fatalf("status call count = %d, want 1", len(fake.statusCalls))
 	}
 	observations := fake.statusCalls[0].GetObservations()
-	if len(observations) != 2 {
-		t.Fatalf("observation count = %d, want 2", len(observations))
+	if len(observations) != 3 {
+		t.Fatalf("observation count = %d, want 3", len(observations))
+	}
+	if observations[2].GetAllocationID() != "alloc-3" || observations[2].GetState() != commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_STARTING {
+		t.Fatalf("third observation = %v, want alloc-3/STARTING", observations[2])
 	}
 	if observations[0].GetAllocationID() != "alloc-1" {
 		t.Fatalf("allocation_id = %q, want alloc-1", observations[0].GetAllocationID())

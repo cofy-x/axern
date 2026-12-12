@@ -20,6 +20,11 @@ type ReportStore interface {
 	Report(context.Context, nodekernel.ReportParams) (*nodekernel.Record, error)
 }
 
+type ReportAllocations interface {
+	ReconcileNodeInventory(ctx context.Context, snapshot allocationkernel.NodeInventorySnapshot, now time.Time) error
+	ListNodeExecutionAllocationIDs(ctx context.Context, nodeID string) ([]string, error)
+}
+
 type ReportRegistry interface {
 	Report(nodeID, nodeTarget string, summary *nodev1.NodeSummary, now time.Time)
 }
@@ -30,11 +35,11 @@ type ReportRegistry interface {
 type Reporter struct {
 	store       ReportStore
 	registry    ReportRegistry
-	allocations AllocationControl
+	allocations ReportAllocations
 	now         func() time.Time
 }
 
-func NewReporter(store ReportStore, registry ReportRegistry, allocations AllocationControl, now func() time.Time) *Reporter {
+func NewReporter(store ReportStore, registry ReportRegistry, allocations ReportAllocations, now func() time.Time) *Reporter {
 	return &Reporter{store: store, registry: registry, allocations: allocations, now: now}
 }
 

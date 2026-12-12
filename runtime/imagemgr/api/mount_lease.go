@@ -39,15 +39,9 @@ func (w *HttpWorker) ReconcileMountLeases(ctx context.Context, req *ReconcileMou
 			continue
 		}
 		if _, ok := desired[lease.ID]; ok {
-			unlock := w.lockMount(lease.MountKey)
-			_, record, err := w.existingLease(lease.ID)
-			if err == nil && record != nil {
-				err = w.validateMountType(record)
-			}
-			if err == nil {
-				err = w.mountStore.RetainLease(lease.ID, owner)
-			}
-			unlock()
+			err := w.withCurrentLease(lease, func(current *mountstore.Lease, _ *mountstore.Record) error {
+				return w.mountStore.RetainLease(current.ID, owner)
+			})
 			if err != nil {
 				reconcileErr = errors.Join(reconcileErr, fmt.Errorf("retain desired lease %s: %w", lease.ID, err))
 				continue
@@ -56,7 +50,7 @@ func (w *HttpWorker) ReconcileMountLeases(ctx context.Context, req *ReconcileMou
 			continue
 		}
 		response.Releasing++
-		if err := w.releaseLease(lease.ID, func(record *mountstore.Record) error { return w.unmountResource(ctx, record) }); err != nil {
+		if err := w.releaseLease(ctx, lease, false); err != nil {
 			reconcileErr = errors.Join(reconcileErr, fmt.Errorf("release stale lease %s: %w", lease.ID, err))
 		}
 	}
@@ -127,39 +121,54 @@ func (w *HttpWorker) existingLease(leaseID string) (*mountstore.Lease, *mountsto
 	return lease, record, nil
 }
 
-func (w *HttpWorker) releaseLease(leaseID string, unmount func(*mountstore.Record) error) error {
-	if err := validateLeaseID(leaseID); err != nil {
-		return err
-	}
-	lease, record, err := w.existingLease(leaseID)
-	if err != nil || lease == nil {
-		return err
-	}
-	unlock := w.lockMount(lease.MountKey)
+// withCurrentLease serializes changes with acquisition of the observed mount.
+// A lease ID may already have been released and acquired by a different owner
+// or for a different mount since the caller read it.
+func (w *HttpWorker) withCurrentLease(candidate mountstore.Lease, apply func(*mountstore.Lease, *mountstore.Record) error) error {
+	unlock := w.lockMount(candidate.MountKey)
 	defer unlock()
-
-	lease, record, err = w.existingLease(leaseID)
+	lease, record, err := w.existingLease(candidate.ID)
 	if err != nil || lease == nil {
 		return err
+	}
+	if lease.Owner != candidate.Owner {
+		return fmt.Errorf("lease %q is owned by %q", lease.ID, lease.Owner)
+	}
+	if lease.MountKey != candidate.MountKey {
+		return fmt.Errorf("lease %q now owns mount %q", lease.ID, lease.MountKey)
 	}
 	if err := w.validateMountType(record); err != nil {
 		return err
 	}
-	count, err := w.mountStore.LeaseCount(lease.MountKey)
-	if err != nil {
-		return err
+	return apply(lease, record)
+}
+
+func (w *HttpWorker) releaseLease(ctx context.Context, candidate mountstore.Lease, onlyIfReleasing bool) error {
+	if !onlyIfReleasing {
+		if err := validateLeaseID(candidate.ID); err != nil {
+			return err
+		}
 	}
-	if count > 1 {
-		return w.mountStore.ReleaseLease(leaseID, false)
-	}
-	if err := w.mountStore.BeginRelease(leaseID); err != nil {
-		return err
-	}
-	if err := unmount(record); err != nil {
-		_ = w.mountStore.RecordReleaseFailure(leaseID, err)
-		return err
-	}
-	return w.mountStore.ReleaseLease(leaseID, true)
+	return w.withCurrentLease(candidate, func(lease *mountstore.Lease, record *mountstore.Record) error {
+		if onlyIfReleasing && !lease.Releasing {
+			return nil
+		}
+		count, err := w.mountStore.LeaseCount(lease.MountKey)
+		if err != nil {
+			return err
+		}
+		if count > 1 {
+			return w.mountStore.ReleaseLease(lease.ID, false)
+		}
+		if err := w.mountStore.BeginRelease(lease.ID); err != nil {
+			return err
+		}
+		if err := w.unmountResource(ctx, record); err != nil {
+			_ = w.mountStore.RecordReleaseFailure(lease.ID, err)
+			return err
+		}
+		return w.mountStore.ReleaseLease(lease.ID, true)
+	})
 }
 
 func (w *HttpWorker) runMountReleaseReconciler(ctx context.Context) {
@@ -185,36 +194,6 @@ func (w *HttpWorker) reconcileReleasingMounts(ctx context.Context) {
 		if err := ctx.Err(); err != nil {
 			return
 		}
-		w.retryReleasingMount(ctx, candidate)
+		_ = w.releaseLease(ctx, candidate, true)
 	}
-}
-
-func (w *HttpWorker) retryReleasingMount(ctx context.Context, candidate mountstore.Lease) {
-	unlock := w.lockMount(candidate.MountKey)
-	defer unlock()
-	// A queued observation is not release authority. Acquire or desired-set
-	// reconciliation may have retained this lease since the scan.
-	lease, record, err := w.existingLease(candidate.ID)
-	if err != nil || lease == nil || record == nil || !lease.Releasing || lease.MountKey != candidate.MountKey {
-		return
-	}
-	if err := w.validateMountType(record); err != nil {
-		return
-	}
-	count, err := w.mountStore.LeaseCount(lease.MountKey)
-	if err != nil {
-		return
-	}
-	if count > 1 {
-		_ = w.mountStore.ReleaseLease(lease.ID, false)
-		return
-	}
-	if err := w.mountStore.BeginRelease(lease.ID); err != nil {
-		return
-	}
-	if err := w.unmountResource(ctx, record); err != nil {
-		_ = w.mountStore.RecordReleaseFailure(lease.ID, err)
-		return
-	}
-	_ = w.mountStore.ReleaseLease(lease.ID, true)
 }

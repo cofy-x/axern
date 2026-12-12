@@ -197,7 +197,7 @@ func TestRequiredRunSecretReferenceEndsWithRunLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateEnvironment() error = %v", err)
 	}
-	runResp, err := public.SubmitRun(context.Background(), &runv1.CreateRunRequest{
+	request := &runv1.CreateRunRequest{
 		EnvironmentID: envResp.GetEnvironment().GetID(),
 		Config: &commonv1.ExecutionConfig{
 			Argv: []string{"/bin/true"},
@@ -213,9 +213,14 @@ func TestRequiredRunSecretReferenceEndsWithRunLifecycle(t *testing.T) {
 				Optional: true,
 			}},
 		},
-	})
+	}
+	runResp, err := public.SubmitRun(context.Background(), request)
 	if err != nil {
 		t.Fatalf("CreateRun() error = %v", err)
+	}
+	sibling, err := public.SubmitRun(context.Background(), request)
+	if err != nil {
+		t.Fatalf("submit second Run using same Secret: %v", err)
 	}
 	secretID := secretResp.GetSecret().GetID()
 	if _, err := public.DeleteSecret(context.Background(), &secretv1.DeleteSecretRequest{SecretID: secretID}); grpcstatus.Code(err) != codes.FailedPrecondition {
@@ -234,6 +239,12 @@ func TestRequiredRunSecretReferenceEndsWithRunLifecycle(t *testing.T) {
 		}},
 	}); err != nil {
 		t.Fatalf("BatchReportAllocationLifecycle() error = %v", err)
+	}
+	if _, err := public.DeleteSecret(context.Background(), &secretv1.DeleteSecretRequest{SecretID: secretID}); grpcstatus.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("delete Secret with one remaining Run reference = %v, want FailedPrecondition", err)
+	}
+	if _, err := public.CancelRun(context.Background(), &runv1.CancelRunRequest{RunID: sibling.GetRun().GetID()}); err != nil {
+		t.Fatalf("cancel second Run: %v", err)
 	}
 	if _, err := public.DeleteSecret(context.Background(), &secretv1.DeleteSecretRequest{SecretID: secretID}); err != nil {
 		t.Fatalf("DeleteSecret(after terminal Run) error = %v", err)

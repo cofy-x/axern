@@ -47,7 +47,7 @@ cd "${ROOT_DIR}"
 paths=()
 if [[ -n "${paths_file}" ]]; then
   [[ -f "${paths_file}" ]] || { echo "paths file not found: ${paths_file}" >&2; exit 1; }
-  while IFS= read -r path; do [[ -n "${path}" ]] && paths+=("${path}"); done <"${paths_file}"
+  while IFS= read -r path || [[ -n "${path}" ]]; do [[ -n "${path}" ]] && paths+=("${path}"); done <"${paths_file}"
 else
   git rev-parse --verify "${base_ref}^{commit}" >/dev/null
   git rev-parse --verify "${head_ref}^{commit}" >/dev/null
@@ -67,21 +67,34 @@ else
     printf 'Remove repository-local work/ files from the proposed commit history:\n%s\n' "${work_history}" >&2
     exit 1
   fi
-  while IFS= read -r path; do [[ -n "${path}" ]] && paths+=("${path}"); done < <(
-    {
-      # Keep both names of a move as a deletion and an addition.
-      git diff --no-renames --name-only --diff-filter=ACDMR "${base_ref}...${head_ref}"
-      if [[ "${head_ref}" == "HEAD" ]]; then
-        git diff --no-renames --name-only --diff-filter=ACDMR
-        git diff --cached --no-renames --name-only --diff-filter=ACDMR
-        git ls-files --others --exclude-standard
-      fi
-    } | LC_ALL=C sort -u
-  )
+  # Process substitution hides a failed Git comparison from the calling shell.
+  # Write the complete, NUL-delimited set before classifying any path.
+  change_list=$(mktemp)
+  trap 'rm -f -- "${change_list}"' EXIT
+  python3 - "${base_ref}" "${head_ref}" >"${change_list}" <<'PY'
+import subprocess
+import sys
+
+base, head = sys.argv[1:]
+diff = ["git", "diff", "--no-renames", "--name-only", "-z"]
+commands = [[*diff, f"{base}...{head}"]]
+if head == "HEAD":
+    commands.extend([diff, [*diff, "--cached"], ["git", "ls-files", "--others", "--exclude-standard", "-z"]])
+
+paths = set()
+for command in commands:
+    data = subprocess.run(command, stdout=subprocess.PIPE)
+    if data.returncode:
+        sys.exit(data.returncode)
+    paths.update(data.stdout.split(b"\0"))
+for path in sorted(paths - {b""}):
+    sys.stdout.buffer.write(path + b"\0")
+PY
+  while LC_ALL=C IFS= read -r -d '' path; do paths+=("${path}"); done <"${change_list}"
 fi
 
 docs=false docs_site=false proto=false root_go=false axnoded=false egressd=false bpfnet=false
-typescript=false python=false broad=false network_policy_linux=false
+sdk_fixtures=false typescript=false python=false broad=false network_policy_linux=false
 release_contract=false agent_images=false native_release_only=true
 
 for path in "${paths[@]}"; do
@@ -115,26 +128,35 @@ for path in "${paths[@]}"; do
       ;;
   esac
   native_release_only=false
-  case "${path}" in .x/*|docs/*) docs=true ;; esac
-  case "${path}" in apps/docs/*) docs=true; docs_site=true ;; esac
-  case "${path}" in sdk/proto/*|scripts/proto-generate.sh|scripts/proto-generated-check.sh) proto=true; root_go=true; axnoded=true ;; esac
+  # Select the checks owned by this path. A new component falls through to
+  # the full host-safe gate even when its parent already contains known modules.
   case "${path}" in
-    apps/cli/*|control/*|gateway/*|lib/go/*|runtime/imagemgr/*|runtime/tunneld/*|sdk/go/*|*/go.mod|*/go.sum|go.work|go.work.sum) root_go=true ;;
+    .x/*|docs/*) docs=true ;;
+    apps/docs/*) docs=true; docs_site=true ;;
+    sdk/contracts/*) sdk_fixtures=true; typescript=true; python=true ;;
+    sdk/proto/*)
+      proto=true; root_go=true; axnoded=true
+      case "${path}" in sdk/proto/axern/private/*) ;; *) typescript=true; python=true ;; esac
+      ;;
+    sdk/go/gen/*) proto=true; root_go=true ;;
+    sdk/python/src/axern/*|sdk/python/scripts/generate_proto.sh) proto=true; python=true ;;
+    runtime/axnoded/internal/apipb/*|runtime/axnoded/Makefile) proto=true; axnoded=true ;;
+    apps/cli/*|control/controld/*|gateway/gatewayd/*|lib/go/*|runtime/imagemgr/*|runtime/tunneld/*|sdk/go/*|go.work|go.work.sum) root_go=true ;;
+    runtime/axnoded/*) axnoded=true ;;
+    runtime/egressd/*) egressd=true ;;
+    network/bpfnet/*) bpfnet=true ;;
+    sdk/typescript/*|pnpm-workspace.yaml|pnpm-lock.yaml|package.json) typescript=true ;;
+    sdk/python/*|pyproject.toml|uv.lock) python=true ;;
+    VERSION) release_contract=true ;;
+    *) broad=true ;;
   esac
-  case "${path}" in runtime/axnoded/*) axnoded=true ;; esac
-  case "${path}" in runtime/egressd/*) egressd=true ;; esac
-  case "${path}" in network/bpfnet/*) bpfnet=true ;; esac
-  case "${path}" in *.ts|*.tsx|*.mts|*.cts|sdk/typescript/*|pnpm-workspace.yaml|pnpm-lock.yaml|package.json) typescript=true ;; esac
-  case "${path}" in *.py|sdk/python/*|pyproject.toml|uv.lock) python=true ;; esac
+  case "${path}" in */go.mod|*/go.sum) root_go=true ;; esac
+  case "${path}" in *.ts|*.tsx|*.mts|*.cts) typescript=true ;; esac
+  case "${path}" in *.py) python=true ;; esac
   case "${path}" in
     runtime/egressd/*|lib/go/networkpolicy/*|network/bpfnet/*|runtime/axnoded/cmd/network-policy-*|runtime/axnoded/cmd/verify-network-policy-*|runtime/axnoded/internal/egress/*|runtime/axnoded/internal/network/*|runtime/axnoded/internal/bpfnetstatus/*|runtime/axnoded/internal/nodeinventory/bpfnet_*|runtime/axnoded/internal/runtime/oci/spec_network.go|runtime/axnoded/internal/service/egress_*|runtime/axnoded/internal/service/network_policy_*|runtime/axnoded/internal/service/networking/*|runtime/axnoded/internal/service/allocation/egress_*|runtime/axnoded/scripts/qualification/*|sdk/proto/axern/private/runtime/egress/*|sdk/proto/axern/node/sandbox/v1/node.proto) network_policy_linux=true ;;
   esac
-  case "${path}" in VERSION|apps/cli/internal/localbundle/assets/images.list|.github/workflows/*|scripts/release/*|scripts/dev-env/docker-build-cache*|scripts/verification/*|scripts/verify-all.sh|scripts/verify-release.sh|scripts/grafana-assets-check.sh|scripts/helm-*-contract-check.sh|deploy/helm/*|deploy/images/*|mk/deploy.mk) release_contract=true ;; esac
-  case "${path}" in Makefile|mk/*|scripts/*|.github/*|deploy/*|examples/*) broad=true ;; esac
-  case "${path}" in
-    apps/*|control/*|gateway/*|lib/*|runtime/*|network/*|sdk/*|deploy/*|docs/*|examples/*|scripts/*|mk/*|.github/*|.x/*|AGENTS.md|Makefile|go.work|go.work.sum|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|pyproject.toml|uv.lock|VERSION) ;;
-    *) broad=true ;;
-  esac
+  case "${path}" in apps/cli/internal/localbundle/assets/images.list|.github/workflows/*|scripts/release/*|scripts/dev-env/docker-build-cache*|scripts/verification/*|scripts/verify-all.sh|scripts/verify-release.sh|scripts/grafana-assets-check.sh|scripts/helm-*-contract-check.sh|deploy/helm/*|deploy/images/*|mk/deploy.mk) release_contract=true ;; esac
 done
 
 if [[ "${broad}" == "true" && "${native_release_only}" == "false" ]]; then
@@ -166,6 +188,7 @@ else
   elif [[ "${axnoded}" == true || "${egressd}" == true || "${bpfnet}" == true ]]; then
     add_group go-modules
   fi
+  if [[ "${sdk_fixtures}" == true && "${root_go}" == false ]]; then add_group sdk-go; fi
   [[ "${axnoded}" == "true" ]] && add_group axnoded
   [[ "${egressd}" == "true" ]] && add_group egressd
   [[ "${bpfnet}" == "true" ]] && add_group bpfnet
@@ -200,6 +223,7 @@ for group in "${fast_groups[@]}"; do
     agent-images) run make agent-images-check ;;
     docs-site) run make docs-check ;;
     proto) run make -C sdk/proto lint; run make proto-generated-check ;;
+    sdk-go) run make sdk-go-test ;;
     go-modules) run make go-check-module-graph ;;
     go) run make go-check-architecture; run make test-go; run make lint-go ;;
     axnoded)

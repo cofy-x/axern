@@ -49,10 +49,6 @@ func (a *App) startRunReconciler() {
 }
 
 func (a *App) startPeriodicComponent(component string, enabled bool, reconcile func(context.Context, time.Time) error) {
-	a.startPeriodicComponentLoop(component, enabled, reconcile, a.reconcileComponent)
-}
-
-func (a *App) startPeriodicComponentLoop(component string, enabled bool, reconcile func(context.Context, time.Time) error, run func(string, time.Time, func(context.Context, time.Time) error) error) {
 	if !enabled || reconcile == nil {
 		return
 	}
@@ -65,7 +61,7 @@ func (a *App) startPeriodicComponentLoop(component string, enabled bool, reconci
 		for {
 			select {
 			case <-ticker.C:
-				run(component, a.now(), reconcile)
+				a.reconcileComponent(component, a.now(), reconcile)
 			case <-lifecycleDone:
 				return
 			case <-a.stopCh:
@@ -73,32 +69,6 @@ func (a *App) startPeriodicComponentLoop(component string, enabled bool, reconci
 			}
 		}
 	}()
-}
-
-func (a *App) reconcileV1() {
-	a.reconcileComponents(true)
-}
-
-func (a *App) reconcilePeriodicV1() {
-	a.reconcileComponents(false)
-}
-
-func (a *App) reconcileComponents(_ bool) {
-	if a.runReconciler != nil {
-		a.reconcileComponent(reconcilekernel.ComponentRun, a.now(), func(ctx context.Context, now time.Time) error {
-			return a.runReconciler.ReconcilePending(ctx, now)
-		})
-	}
-	if a.nodeReconciler != nil {
-		a.reconcileComponent(reconcilekernel.ComponentNode, a.now(), func(ctx context.Context, now time.Time) error {
-			return a.nodeReconciler.ReconcileUnavailableNodes(ctx, now)
-		})
-	}
-	if a.tunnelPG != nil {
-		a.reconcileComponent(reconcilekernel.ComponentTunnel, a.now(), func(ctx context.Context, now time.Time) error {
-			return a.tunnelPG.ReconcileExpired(ctx, now)
-		})
-	}
 }
 
 func (a *App) reconcileComponent(component string, now time.Time, reconcile func(context.Context, time.Time) error) error {

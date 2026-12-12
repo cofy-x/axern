@@ -68,10 +68,6 @@ func (m *MockResourceManager) CacheNum() int {
 	return m.resourceCount
 }
 
-func (m *MockResourceManager) MaxSize() int {
-	return m.maxSize
-}
-
 func (m *MockResourceManager) Allocate(opt AllocateOption) (Resource, error) {
 	if m.resourceCount == 0 {
 		return nil, fmt.Errorf("resource is empty")

@@ -4,7 +4,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
-	"unsafe"
 
 	apipb "github.com/cofy-x/axern/runtime/axnoded/internal/apipb/v1"
 	environmentcache "github.com/cofy-x/axern/runtime/axnoded/internal/environmentcache"
@@ -15,15 +14,13 @@ func TestTerminalEnvironmentPrecedenceAcrossStartAndTemplate(t *testing.T) {
 	for _, level := range []string{"image", "environment", "run"} {
 		t.Run(level, func(t *testing.T) {
 			root := t.TempDir()
-			rf := &environmentcache.RootFS{}
-			setRootFSPath(t, rf, root)
-			field := reflect.ValueOf(rf).Elem().FieldByName("env")
-			reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem().Set(reflect.ValueOf([]string{"TERM=image"}))
-			lrt := &environmentcache.PreparedEnvironment{RootFS: rf}
-			request := &apipb.StartRequest{Environment: &apipb.ResolvedEnvironment{}, Env: map[string]string{}}
+			lrt := &environmentcache.PreparedEnvironment{RootFS: newTestRootFS(t, root, []string{"TERM=image"}, nil)}
+			request := &apipb.StartRequest{
+				Environment: &apipb.ResolvedEnvironment{Argv: []string{"/bin/true"}},
+				Env:         map[string]string{},
+			}
 			if level != "image" {
-				lrt.Env = map[string]string{"TERM": "environment"}
-				request.Environment.Env = lrt.Env
+				request.Environment.Env = map[string]string{"TERM": "environment"}
 			}
 			if level == "run" {
 				request.Env["TERM"] = "run"
@@ -32,13 +29,13 @@ func TestTerminalEnvironmentPrecedenceAcrossStartAndTemplate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			static := &apipb.CreateContainerRequest{Command: []string{"/bin/true"}, Envs: BuildStaticRuntimeEnv(lrt)}
+			static := BuildBundleTemplateRequest(lrt, request)
 			template, err := loader.PrepareBundleTemplate(oci.TemplateOptions{Request: static})
 			if err != nil {
 				t.Fatal(err)
 			}
 			for _, cached := range []bool{false, true} {
-				create := &apipb.CreateContainerRequest{Command: []string{"/bin/true"}, Rootfs: &apipb.Rootfs{RootDir: root}, Envs: BuildStartEnv(lrt, request)}
+				create := BuildCreateContainerRequest(lrt, request, BuildStartEnv(lrt, request))
 				opts := oci.LoadOptions{ContainerID: "allocation", Request: create}
 				if cached {
 					opts.ContainerID = "allocation-template"
@@ -75,13 +72,7 @@ func containsEnv(env []string, want string) bool {
 
 func TestBuildContainerRootfsPreservesPreparedEnvironmentSettings(t *testing.T) {
 	rootfsDir := t.TempDir()
-	rootfsSource, err := environmentcache.NewRootFS(
-		environmentcache.RootfsConfig{SrcType: apipb.RootfsSrcType_LOCAL, Path: rootfsDir},
-		environmentcache.NewDefaultMounter(false, ""), nil,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rootfsSource := newTestRootFS(t, rootfsDir, nil, nil)
 	lrt := &environmentcache.PreparedEnvironment{
 		Readonly: false,
 		RootFS:   rootfsSource,
@@ -106,9 +97,8 @@ func TestBuildContainerRootfsPreservesConfiguredReadonly(t *testing.T) {
 	rootfsDir := t.TempDir()
 	lrt := &environmentcache.PreparedEnvironment{
 		Readonly: true,
-		RootFS:   &environmentcache.RootFS{},
+		RootFS:   newTestRootFS(t, rootfsDir, nil, nil),
 	}
-	setRootFSPath(t, lrt.RootFS, rootfsDir)
 
 	rootfs := BuildContainerRootfs(lrt)
 	if rootfs == nil {
@@ -120,14 +110,12 @@ func TestBuildContainerRootfsPreservesConfiguredReadonly(t *testing.T) {
 }
 
 func TestBuildCreateContainerRequestUsesImageDefaultsWhenCommandEmpty(t *testing.T) {
-	lrt := &environmentcache.PreparedEnvironment{
-		RootFS: &environmentcache.RootFS{},
-	}
-	setRootFSImageConfig(t, lrt.RootFS, &environmentcache.ImageConfig{
+	rootfs := newTestRootFS(t, t.TempDir(), nil, &environmentcache.ImageConfig{
 		Entrypoint: []string{"/usr/bin/supervisord"},
 		Cmd:        []string{"-c", "/etc/supervisor/conf.d/supervisord.conf"},
 		WorkingDir: "/home/axern",
 	})
+	lrt := &environmentcache.PreparedEnvironment{RootFS: rootfs}
 
 	req := &apipb.StartRequest{
 		Environment: &apipb.ResolvedEnvironment{},
@@ -142,13 +130,11 @@ func TestBuildCreateContainerRequestUsesImageDefaultsWhenCommandEmpty(t *testing
 }
 
 func TestBuildCreateContainerRequestExplicitCommandOverridesImageDefaults(t *testing.T) {
-	lrt := &environmentcache.PreparedEnvironment{
-		RootFS: &environmentcache.RootFS{},
-	}
-	setRootFSImageConfig(t, lrt.RootFS, &environmentcache.ImageConfig{
+	rootfs := newTestRootFS(t, t.TempDir(), nil, &environmentcache.ImageConfig{
 		Cmd:        []string{"/image-default"},
 		WorkingDir: "/image",
 	})
+	lrt := &environmentcache.PreparedEnvironment{RootFS: rootfs}
 
 	req := &apipb.StartRequest{
 		Environment: &apipb.ResolvedEnvironment{
@@ -165,14 +151,30 @@ func TestBuildCreateContainerRequestExplicitCommandOverridesImageDefaults(t *tes
 	}
 }
 
-func setRootFSPath(t *testing.T, rf *environmentcache.RootFS, path string) {
-	t.Helper()
-	field := reflect.ValueOf(rf).Elem().FieldByName("path")
-	reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem().SetString(path)
+// The local mounter supplies a real rootfs descriptor. The fixture supplies
+// the image metadata that an image-manager mount would return.
+type testImageMounter struct {
+	environmentcache.ImageMounter
+	env    []string
+	config *environmentcache.ImageConfig
 }
 
-func setRootFSImageConfig(t *testing.T, rf *environmentcache.RootFS, config *environmentcache.ImageConfig) {
+func (m testImageMounter) Mount(cfg environmentcache.RootfsConfig) (*environmentcache.MountResult, error) {
+	result, err := m.ImageMounter.Mount(cfg)
+	if err != nil {
+		return nil, err
+	}
+	result.Env = m.env
+	result.ImageConfig = m.config
+	return result, nil
+}
+
+func newTestRootFS(t *testing.T, path string, env []string, config *environmentcache.ImageConfig) *environmentcache.RootFS {
 	t.Helper()
-	field := reflect.ValueOf(rf).Elem().FieldByName("imageConfig")
-	reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem().Set(reflect.ValueOf(config))
+	mounter := testImageMounter{ImageMounter: environmentcache.NewDefaultMounter(false, ""), env: env, config: config}
+	rootfs, err := environmentcache.NewRootFS(environmentcache.RootfsConfig{SrcType: apipb.RootfsSrcType_LOCAL, Path: path}, mounter, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rootfs
 }

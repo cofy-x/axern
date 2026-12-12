@@ -7,6 +7,7 @@ import argparse
 import base64
 import contextlib
 import datetime
+import enum
 import fcntl
 import grp
 import ipaddress
@@ -48,7 +49,7 @@ PG = pathlib.Path('/usr/lib/postgresql/16/bin')
 TARGET = 'axern-native.target'
 SERVICES = ('postgres', 'bootstrap', 'controld', 'tunneld', 'imagemgr', 'egressd', 'axnoded', 'node-tunneld', 'gatewayd')
 USERS = ('postgres', 'control', 'tunnel', 'gateway')
-PORTS = (25432, 24000, 24001, 24002, 24100, 24010, 23001, 25000, 25080)
+LOOPBACK = '127.0.0.1'
 SETTINGS = {'node_id', 'memory_budget_bytes', 'service_memory_budget_bytes', 'memory_reserve_bytes', 'storage_reserve_bytes', 'sandbox_cidr', 'dns_nameservers', 'max_instances'}
 WORKSPACE_SETTINGS = {'workspace_capacity_bytes', 'workspace_inode_capacity'}
 GUEST_TASK_LIMIT = 256
@@ -65,6 +66,23 @@ UPGRADE_TRANSITIONS = {
     ('0.13.0', '4f8208c5e7b58e04feed5806f81336fbe425b55f', '0.13.0'): True,
     ('0.13.0', '4f8208c5e7b58e04feed5806f81336fbe425b55f', '0.14.0'): True,
 }
+
+
+@enum.unique
+class Port(enum.IntEnum):
+    POSTGRES = 25432
+    CONTROL_GRPC = 24000
+    CONTROL_HTTP = 24001
+    ENROLLMENT = 24002
+    TUNNEL_RELAY = 24100
+    NODE_GRPC = 24010
+    NODE_HTTP = 23001
+    GATEWAY_CONTROL = 25000
+    GATEWAY_HTTP = 25080
+
+    @property
+    def address(self) -> str:
+        return f'{LOOPBACK}:{self.value}'
 
 
 class InstallError(ValueError):
@@ -438,13 +456,13 @@ def service_units(root: pathlib.Path, settings: dict) -> dict[str, str]:
     definitions = {
         'postgres': ('postgres', [], [str(PG / 'postgres'), '-D', str(DATA / 'postgres'), '-c', 'config_file=' + str(ETC / 'postgres.conf')]),
         'bootstrap': (None, ['postgres'], helper + ['internal-bootstrap']),
-        'controld': ('control', ['bootstrap'], [binary('controld'), '-grpc-address', '127.0.0.1:24000', '-http-address', '127.0.0.1:24001', '-enrollment-address', '127.0.0.1:24002', '-workload-signer-bundle', credential('control', 'signer.pem'), '-tunnel-relays', 'default,127.0.0.1:25000,127.0.0.1:24100,1,false'] + tls('control')),
-        'tunneld': ('tunnel', ['controld'], [binary('tunneld'), '-listen', '127.0.0.1:24100', '-control-target', '127.0.0.1:24000', '-relay-tls-cert', credential('tunnel', 'bundle.pem'), '-relay-tls-key', credential('tunnel', 'bundle.pem')] + tls('tunnel')),
+        'controld': ('control', ['bootstrap'], [binary('controld'), '-grpc-address', Port.CONTROL_GRPC.address, '-http-address', Port.CONTROL_HTTP.address, '-enrollment-address', Port.ENROLLMENT.address, '-workload-signer-bundle', credential('control', 'signer.pem'), '-tunnel-relays', f'default,{Port.GATEWAY_CONTROL.address},{Port.TUNNEL_RELAY.address},1,false'] + tls('control')),
+        'tunneld': ('tunnel', ['controld'], [binary('tunneld'), '-listen', Port.TUNNEL_RELAY.address, '-control-target', Port.CONTROL_GRPC.address, '-relay-tls-cert', credential('tunnel', 'bundle.pem'), '-relay-tls-key', credential('tunnel', 'bundle.pem')] + tls('tunnel')),
         'imagemgr': (None, [], [binary('imagemgr'), '-root', str(DATA / 'imagemgr'), '-registry_auths_path', str(root / 'share/axern/registry_auths.json'), '-http_sock', '/run/axern-native-imagemgr/imagemgr.sock']),
         'egressd': (None, [], [binary('egressd'), '-root', str(DATA / 'egressd'), '-socket', '/run/axern-native-egressd/egressd.sock']),
-        'axnoded': (None, ['controld', 'imagemgr', 'egressd'], [binary('axnoded'), '-root', str(DATA / 'axnoded'), '-config', str(ETC / 'node.toml'), '-enrollment-token-file', str(ETC / 'private/enrollment-token'), '-socket', '/run/axern-native-axnoded/axnoded.sock', '-tunnel-socket', '/run/axern-native-axnoded/tunnel.sock', '-grpc-address', '127.0.0.1:24010', '-http-address', '127.0.0.1:23001', '-log-file', str(DATA / 'axnoded/axnoded.log')]),
-        'node-tunneld': (None, ['axnoded', 'tunneld'], [binary('node-tunneld'), '-node-id', settings['node_id'], '-control-target', '127.0.0.1:24000', '-tunnel-socket', '/run/axern-native-axnoded/tunnel.sock', '-tls-ca-cert', str(ETC / 'ca.crt'), '-identity-bundle', str(DATA / 'axnoded/root/identity/node.pem'), '-workload-cluster', 'axern.local', '-relay-tls-ca-cert', str(ETC / 'ca.crt'), '-runsc-binary', str(OPT / 'gvisor/runsc'), '-runsc-root', str(DATA / 'axnoded/root/runsc'), '-agent-binary', str(root / 'libexec/axnoded/tunnel-agent')]),
-        'gatewayd': ('gateway', ['controld', 'tunneld'], [binary('gatewayd'), '-http-address', '127.0.0.1:25080', '-control-edge-address', '127.0.0.1:25000', '-control-edge-tls-ca-cert', str(ETC / 'ca.crt'), '-control-edge-tls-cert', credential('gateway', 'bundle.pem'), '-control-edge-tls-key', credential('gateway', 'bundle.pem'), '-control-target', '127.0.0.1:24000', '-tunnel-relay-target', '127.0.0.1:24100', '-tunnel-relay-tls-ca-cert', str(ETC / 'ca.crt')] + tls('gateway')),
+        'axnoded': (None, ['controld', 'imagemgr', 'egressd'], [binary('axnoded'), '-root', str(DATA / 'axnoded'), '-config', str(ETC / 'node.toml'), '-enrollment-token-file', str(ETC / 'private/enrollment-token'), '-socket', '/run/axern-native-axnoded/axnoded.sock', '-tunnel-socket', '/run/axern-native-axnoded/tunnel.sock', '-grpc-address', Port.NODE_GRPC.address, '-http-address', Port.NODE_HTTP.address, '-log-file', str(DATA / 'axnoded/axnoded.log')]),
+        'node-tunneld': (None, ['axnoded', 'tunneld'], [binary('node-tunneld'), '-node-id', settings['node_id'], '-control-target', Port.CONTROL_GRPC.address, '-tunnel-socket', '/run/axern-native-axnoded/tunnel.sock', '-tls-ca-cert', str(ETC / 'ca.crt'), '-identity-bundle', str(DATA / 'axnoded/root/identity/node.pem'), '-workload-cluster', 'axern.local', '-relay-tls-ca-cert', str(ETC / 'ca.crt'), '-runsc-binary', str(OPT / 'gvisor/runsc'), '-runsc-root', str(DATA / 'axnoded/root/runsc'), '-agent-binary', str(root / 'libexec/axnoded/tunnel-agent')]),
+        'gatewayd': ('gateway', ['controld', 'tunneld'], [binary('gatewayd'), '-http-address', Port.GATEWAY_HTTP.address, '-control-edge-address', Port.GATEWAY_CONTROL.address, '-control-edge-tls-ca-cert', str(ETC / 'ca.crt'), '-control-edge-tls-cert', credential('gateway', 'bundle.pem'), '-control-edge-tls-key', credential('gateway', 'bundle.pem'), '-control-target', Port.CONTROL_GRPC.address, '-tunnel-relay-target', Port.TUNNEL_RELAY.address, '-tunnel-relay-tls-ca-cert', str(ETC / 'ca.crt')] + tls('gateway')),
     }
     units = {}
     for name, (user, dependencies, args) in definitions.items():
@@ -479,11 +497,11 @@ def node_config(settings: dict) -> str:
     return f'''rootDir = "{DATA}/axnoded/root"
 storeDir = "{DATA}/axnoded/store"
 [plugin]
-control_plane_target = "127.0.0.1:24000"
-control_plane_enrollment_target = "127.0.0.1:24002"
+control_plane_target = "{Port.CONTROL_GRPC.address}"
+control_plane_enrollment_target = "{Port.ENROLLMENT.address}"
 workload_cluster = "axern.local"
 control_plane_node_id = "{settings['node_id']}"
-control_plane_node_target = "127.0.0.1:24010"
+control_plane_node_target = "{Port.NODE_GRPC.address}"
 control_plane_heartbeat_interval = "1s"
 control_plane_tls_ca_cert = "{ETC}/ca.crt"
 [plugin.network]
@@ -563,9 +581,9 @@ def preflight(settings: dict, first_install: bool) -> None:
                 raise InstallError('sandbox range overlaps an existing host route')
         if pathlib.Path('/sys/class/net/sandbox0').exists():
             raise InstallError('sandbox0 already exists; another runtime may own host networking')
-        for port in PORTS:
+        for port in Port:
             with socket.socket() as listener:
-                listener.bind(('127.0.0.1', port))
+                listener.bind((LOOPBACK, port.value))
 
 
 def owned_data_directory(path: pathlib.Path, user: str) -> None:
@@ -586,7 +604,7 @@ def credentials(role: str, name: str, data: bytes, replace: bool = False) -> Non
 
 def sync_identity(renew: bool = False) -> None:
     pki = ETC / 'private/pki'
-    args = [str(ROOT / 'bin/controld-workload-pki'), '-directory', str(pki), '-cluster', 'axern.local', '-dns', 'localhost', '-ips', '127.0.0.1']
+    args = [str(ROOT / 'bin/controld-workload-pki'), '-directory', str(pki), '-cluster', 'axern.local', '-dns', 'localhost', '-ips', LOOPBACK]
     if renew:
         args += ['-renew-services']
     run(*args)
@@ -723,10 +741,10 @@ def private_postgres():
         write_file(auth, b'local axern axern scram-sha-256\nlocal all all reject\n', 0o644)
         pgctl = ('runuser', '-u', 'axern-postgres', '--', str(PG / 'pg_ctl'),
                  '-D', str(DATA / 'postgres'), '-s', '-w')
-        options = f"-h '' -k {directory} -p 25432 -c hba_file={auth}"
+        options = f"-h '' -k {directory} -p {Port.POSTGRES.value} -c hba_file={auth}"
         run(*pgctl, '-l', str(directory / 'postgres.log'), '-o', options, 'start', timeout=60)
         try:
-            query = urllib.parse.urlencode({'host': str(directory), 'port': 25432, 'sslmode': 'disable'})
+            query = urllib.parse.urlencode({'host': str(directory), 'port': Port.POSTGRES.value, 'sslmode': 'disable'})
             yield {**os.environ, 'CONTROLD_POSTGRES_DSN': f'postgres://axern:{password}@/axern?{query}'}
         finally:
             run(*pgctl, '-m', 'fast', 'stop', timeout=60)
@@ -1018,7 +1036,7 @@ def install(settings: dict) -> None:
     secret = read_json(secret_path)
     write_file(ETC / 'private/enrollment-token', (secret['enrollment_token'] + '\n').encode())
     credentials('postgres', 'password', (secret['postgres_password'] + '\n').encode())
-    dsn = 'postgres://axern:' + secret['postgres_password'] + '@127.0.0.1:25432/axern?sslmode=disable'
+    dsn = postgres_dsn(secret['postgres_password'])
     environment = 'CONTROLD_POSTGRES_DSN=' + dsn + '\nAXERN_SECRETS_MASTER_KEY=' + secret['master_key'] + '\n'
     credentials('control', 'environment', environment.encode())
     sync_identity()
@@ -1029,15 +1047,19 @@ def install(settings: dict) -> None:
             owned_data_directory(stage, 'axern-postgres')
             run('runuser', '-u', 'axern-postgres', '--', str(PG / 'initdb'), '-D', str(stage / 'data'), '--username=axern', '--auth-host=scram-sha-256', '--auth-local=peer', '--pwfile=' + str(ETC / 'credentials/postgres/password'), stdout=subprocess.DEVNULL)
             (stage / 'data').rename(DATA / 'postgres')
-    pg_settings = "listen_addresses = '127.0.0.1'\nport = 25432\nunix_socket_directories = '/run/axern-native-postgres'\n"
+    pg_settings = f"listen_addresses = '{LOOPBACK}'\nport = {Port.POSTGRES.value}\nunix_socket_directories = '/run/axern-native-postgres'\n"
     write_file(ETC / 'postgres.conf', pg_settings.encode(), 0o644)
     write_file(ETC / 'node.toml', node_config(settings).encode())
     for name, text in service_units(ROOT, settings).items():
         write_file(UNITS / name, text.encode(), 0o644)
-    write_file(ETC / 'client.env', (f'export AXERN_ENDPOINT=127.0.0.1:25000\nexport AXERN_TLS_CA_CERT={ETC}/ca.crt\nexport AXERN_TLS_CERT={ETC}/private/pki/client.crt\nexport AXERN_TLS_KEY={ETC}/private/pki/client.key\nexport AXERN_PROXY_MODE=direct\n').encode())
+    write_file(ETC / 'client.env', (f'export AXERN_ENDPOINT={Port.GATEWAY_CONTROL.address}\nexport AXERN_TLS_CA_CERT={ETC}/ca.crt\nexport AXERN_TLS_CERT={ETC}/private/pki/client.crt\nexport AXERN_TLS_KEY={ETC}/private/pki/client.key\nexport AXERN_PROXY_MODE=direct\n').encode())
     write_file(ETC / 'installed', (checksum + '\n').encode(), 0o644)
     run('systemctl', 'daemon-reload')
     print('native installation prepared; start explicitly with the installed helper')
+
+
+def postgres_dsn(password: str) -> str:
+    return f'postgres://axern:{password}@{Port.POSTGRES.address}/axern?sslmode=disable'
 
 
 def database_bootstrap() -> None:
@@ -1045,11 +1067,11 @@ def database_bootstrap() -> None:
         return
     secret = read_json(ETC / 'private/secrets.json')
     environment = {**os.environ, 'PGPASSWORD': secret['postgres_password']}
-    common = ['-h', '127.0.0.1', '-p', '25432', '-U', 'axern']
+    common = ['-h', LOOPBACK, '-p', str(Port.POSTGRES.value), '-U', 'axern']
     exists = subprocess.check_output([str(PG / 'psql'), *common, '-d', 'postgres', '-tAc', "SELECT 1 FROM pg_database WHERE datname='axern'"], env=environment, text=True).strip()
     if exists != '1':
         run(str(PG / 'createdb'), *common, 'axern', env=environment)
-    environment['CONTROLD_POSTGRES_DSN'] = 'postgres://axern:' + secret['postgres_password'] + '@127.0.0.1:25432/axern?sslmode=disable'
+    environment['CONTROLD_POSTGRES_DSN'] = postgres_dsn(secret['postgres_password'])
     run(str(ROOT / 'bin/controld-migrate'), 'up', env=environment)
     settings = read_json(ETC / 'installation.json')['settings']
     run(str(ROOT / 'bin/controld-access-bootstrap'), '-certificate', str(ETC / 'private/pki/client.crt'), '-node-id', settings['node_id'], '-enrollment-token-file', str(ETC / 'private/enrollment-token'), env=environment)
@@ -1058,10 +1080,10 @@ def database_bootstrap() -> None:
 
 def wait_ready(service: str) -> None:
     checks = {
-        'postgres': [str(PG / 'pg_isready'), '-h', '127.0.0.1', '-p', '25432'],
+        'postgres': [str(PG / 'pg_isready'), '-h', LOOPBACK, '-p', str(Port.POSTGRES.value)],
         'imagemgr': ['curl', '--fail', '--silent', '--max-time', '2', '--unix-socket', '/run/axern-native-imagemgr/imagemgr.sock', 'http://unix/inventory'],
         'egressd': [str(ROOT / 'bin/egressdctl'), '-socket', '/run/axern-native-egressd/egressd.sock', 'health'],
-        'axnoded': ['curl', '--fail', '--silent', '--max-time', '2', 'http://127.0.0.1:23001/readyz'],
+        'axnoded': ['curl', '--fail', '--silent', '--max-time', '2', f'http://{Port.NODE_HTTP.address}/readyz'],
     }
     if service not in checks:
         raise InstallError('select a service with an API readiness probe')
@@ -1098,7 +1120,7 @@ def readiness_environment() -> dict[str, str]:
     key = os.environ.get('AXERN_TLS_KEY', '').strip()
     if bool(certificate) != bool(key):
         raise InstallError('set AXERN_TLS_CERT and AXERN_TLS_KEY together to select an administrator credential')
-    return {**os.environ, 'AXERN_ENDPOINT': '127.0.0.1:25000', 'AXERN_PROXY_MODE': 'direct',
+    return {**os.environ, 'AXERN_ENDPOINT': Port.GATEWAY_CONTROL.address, 'AXERN_PROXY_MODE': 'direct',
             'AXERN_TLS_CA_CERT': str(ETC / 'ca.crt'),
             'AXERN_TLS_CERT': certificate or str(ETC / 'private/pki/client.crt'),
             'AXERN_TLS_KEY': key or str(ETC / 'private/pki/client.key'), 'AXERN_TLS_SERVER_NAME': 'localhost'}

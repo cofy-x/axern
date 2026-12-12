@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/internal/execflow"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/internal/ocicli"
 	runtimeoci "github.com/cofy-x/axern/runtime/axnoded/internal/runtime/oci"
 )
@@ -89,8 +88,4 @@ func (c *Common) RunWithIO(ctx context.Context, stdoutPath, stderrPath string, a
 
 func (c *Common) NewCommandContext(ctx context.Context, args ...string) *exec.Cmd {
 	return ocicli.NewCommandContext(ctx, c.binary, c.runtimeRoot, args...)
-}
-
-func (c *Common) NewExecProcessState(containerID string, requestCommand []string, envs map[string]string, cwd string, user string, terminal bool) (*execflow.ProcessState, error) {
-	return execflow.NewExecProcessState(c.ContainerSpec, c.ContainerPath, containerID, requestCommand, envs, cwd, user, terminal)
 }

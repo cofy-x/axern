@@ -14,7 +14,6 @@ import (
 	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/contract"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/internal/ocicli"
 	spec "github.com/opencontainers/runtime-spec/specs-go"
-	"github.com/sirupsen/logrus"
 )
 
 func (c *Common) ContainerPath(containerID string) string {
@@ -120,15 +119,6 @@ func (c *Common) ContainerSpec(containerID string) (*spec.Spec, error) {
 		return nil, err
 	}
 	return &out, nil
-}
-
-func (c *Common) CleanupOnFailure(ctx context.Context, traceID, containerID, msg string) error {
-	logrus.WithField("trace_id", traceID).Warn(msg)
-	_, err := c.Run(ctx, "delete", "--force", containerID)
-	if ocicli.IsContainerNotFound(err, containerID) {
-		return nil
-	}
-	return err
 }
 
 func ParseWaitExitCode(output []byte) (int, error) {

@@ -4,11 +4,8 @@ import (
 	"context"
 	"time"
 
-	accessgrantkernel "github.com/cofy-x/axern/control/controld/internal/kernel/accessgrant"
 	allocationkernel "github.com/cofy-x/axern/control/controld/internal/kernel/allocation"
 	placementkernel "github.com/cofy-x/axern/control/controld/internal/kernel/placement"
-	gatewayv1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/gateway/v1"
-	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
 	nodelifecyclev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/node/lifecycle/v1"
 	capabilityv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/capability/v1"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
@@ -63,18 +60,6 @@ type AdmitRunParams struct {
 	Config      *commonv1.ExecutionConfig
 	Labels      map[string]string
 	Candidates  []*placementkernel.Candidate
-}
-
-type AccessGrantStore interface {
-	IssueAllocationAccessGrant(ctx context.Context, allocationID string, purpose gatewayv1.AllocationAccessPurpose, ttl time.Duration, now time.Time) (*accessgrantkernel.IssuedGrant, error)
-	WatchAllocationAccessGrants(ctx context.Context, nodeID string, afterRevision int64, now time.Time) ([]*accessgrantkernel.Record, int64, error)
-}
-
-type AllocationReporter interface {
-	BatchReportAllocationLifecycle(ctx context.Context, nodeID string, observations []*nodev1.AllocationLifecycleObservation, now time.Time) error
-	ReconcileNodeInventory(ctx context.Context, snapshot allocationkernel.NodeInventorySnapshot, now time.Time) error
-	ReconcileNodeUnavailable(ctx context.Context, nodeID string, now time.Time) error
-	ListNodeExecutionAllocationIDs(ctx context.Context, nodeID string) ([]string, error)
 }
 
 type ReconcileStore interface {

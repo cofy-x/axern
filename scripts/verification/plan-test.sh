@@ -27,7 +27,18 @@ assert_plan agent-tests images/agents/test_images.py agent-images false
 assert_plan agent-docs images/agents/README.md docs,agent-images false
 assert_plan agent-make mk/agent-images.mk agent-images false
 assert_plan python-sdk sdk/python/src/axern_sdk/client.py python false
+assert_plan sdk-fixtures sdk/contracts/v1/resources.json sdk-go,typescript,python false
+assert_plan sdk-fixtures-with-go $'sdk/contracts/v1/resources.json\nsdk/go/resources.go' go,typescript,python false
 assert_plan unknown-image images/unknown/build.py verify-fast-all true
+assert_plan unknown-runtime runtime/future/manifest.json verify-fast-all true
+assert_plan mixed-unknown $'sdk/python/src/axern_sdk/client.py\nsdk/future/contract.json' verify-fast-all true
+assert_plan public-proto sdk/proto/axern/control/workspace/v1/workspace.proto proto,go,axnoded,typescript,python false
+assert_plan private-proto sdk/proto/axern/private/control/node/v1/node.proto proto,go,axnoded false
+assert_plan node-schema runtime/axnoded/internal/apipb/v1/process.proto proto,go-modules,axnoded false
+assert_plan node-generator runtime/axnoded/Makefile proto,go-modules,axnoded false
+assert_plan go-generated sdk/go/gen/axern/control/run/v1/run.pb.go proto,go false
+assert_plan python-generator sdk/python/scripts/generate_proto.sh proto,python false
+assert_plan python-generated sdk/python/src/axern/control/run/v1/run_pb2.py proto,python false
 assert_plan classifier scripts/verification/plan.sh verify-fast-all,release-contract true true
 assert_plan classifier-test scripts/verification/plan-test.sh verify-fast-all,release-contract true true
 assert_plan release-workflow .github/workflows/release.yml verify-fast-all,release-contract true true
@@ -48,6 +59,10 @@ assert_plan native-mixed-network $'.github/workflows/native-provenance.yml\nrunt
 assert_plan native-mixed-sdk $'.github/workflows/native-provenance.yml\nsdk/python/src/axern_sdk/client.py' verify-fast-all,release-contract true true
 assert_plan native-mixed-agent $'.github/workflows/native-provenance.yml\nimages/agents/Dockerfile' verify-fast-all,release-contract true true
 assert_plan native-general-script scripts/release/build-native-archive.sh verify-fast-all,release-contract true true
+
+printf '%s' 'sdk/contracts/v1/resources.json' >"${work_dir}/last.path"
+"${PLAN}" --paths-file "${work_dir}/last.path" --plan >"${work_dir}/last.out"
+grep -Fxq 'verification.fast=sdk-go,typescript,python' "${work_dir}/last.out"
 
 # A deleted file no longer exists for the classifier to inspect. Exercise real
 # Git history, index and working-tree diffs separately, without a paths fixture
@@ -135,6 +150,33 @@ for state in unstaged staged committed; do
   grep -Fx 'verification.release_contract=true' "${output}" >/dev/null
 done
 
+# Preserve the owning directory when a Git path needs quoting, and classify
+# type changes (for example replacing a tracked source file with a symlink).
+fixture="${work_dir}/deletion-unstaged"
+source_path=$'runtime/axnoded/internal/network/line\nbreak-\302'
+printf 'package network\n' >"${fixture}/${source_path}"
+git -C "${fixture}" add -- "${source_path}"
+git -C "${fixture}" commit --quiet -am 'record path with newline'
+base=$(git -C "${fixture}" rev-parse HEAD)
+rm "${fixture}/${source_path}"
+ln -s target.go "${fixture}/${source_path}"
+bash "${fixture}/scripts/verification/plan.sh" --base "${base}" --plan >"${work_dir}/type.out"
+grep -Fxq 'verification.paths=1' "${work_dir}/type.out"
+grep -Fxq 'verification.fast=go-modules,axnoded' "${work_dir}/type.out"
+grep -Fxq 'verification.network_policy_linux=true' "${work_dir}/type.out"
+
+# Valid refs can have no merge base (including an incomplete shallow fetch).
+# Losing the comparison must stop before declaring any verification scope.
+other=$(git -C "${fixture}" -c commit.gpgsign=false commit-tree 'HEAD^{tree}' -m 'independent history')
+if bash "${fixture}/scripts/verification/plan.sh" --base "${other}" --plan >"${work_dir}/no-base.out" 2>&1; then
+  echo 'planner accepted unrelated histories as a change set' >&2
+  exit 1
+fi
+if grep -q '^verification.fast=' "${work_dir}/no-base.out"; then
+  echo 'planner emitted a scope for a failed comparison' >&2
+  exit 1
+fi
+
 # Execute the actual group selection with an inert make function. This catches
 # a planner which prints the right scope but runs SDK or Docker checks anyway.
 make() { printf 'mock_make=%s\n' "$*"; }
@@ -157,6 +199,10 @@ if grep -Eq '^mock_make=.*(test-py|lint-py|agent-images-smoke|verify-fast-all)' 
   echo 'workload image checks escaped their host-safe owner' >&2
   exit 1
 fi
+
+# Broad plans must include the race and vet checks selected for egressd alone.
+command make --no-print-directory -s -C "${ROOT_DIR}" verify-fast-all MAKE=echo >"${work_dir}/broad.out"
+grep -Fxq 'egressd-verify' "${work_dir}/broad.out"
 
 # Execute the Make wrappers with an inert interpreter to verify their argv
 # boundary. Spaces and shell punctuation in caller paths must stay data.

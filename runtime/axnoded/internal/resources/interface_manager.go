@@ -190,10 +190,6 @@ func (m *InterfaceManager) CacheNum() int {
 	return m.interfaces.Length()
 }
 
-func (m *InterfaceManager) MaxSize() int {
-	return m.size
-}
-
 func (m *InterfaceManager) setPoolController(controller *poolController) {
 	m.poolController = controller
 	recordPoolState(m)

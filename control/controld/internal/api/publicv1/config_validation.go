@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	executionkernel "github.com/cofy-x/axern/control/controld/internal/kernel/execution"
+	"github.com/cofy-x/axern/internal/proto/mounttarget"
 	capabilitycontract "github.com/cofy-x/axern/lib/go/nodecapability"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -56,11 +57,11 @@ func validateExecutionConfigSecretRefs(config *commonv1.ExecutionConfig) error {
 		if cleanPath == "/" || !strings.HasPrefix(cleanPath, "/") || pathHasParentReference(rawPath) {
 			return grpcstatus.Errorf(codes.InvalidArgument, "config.secret_files path %q must be an absolute container path below /", rawPath)
 		}
-		if protectedSecretFileTarget(cleanPath) {
+		if mounttarget.ProtectedForSecretFile(cleanPath) {
 			return grpcstatus.Errorf(codes.InvalidArgument, "config.secret_files path %q overlaps a protected runtime path", cleanPath)
 		}
 		for existing := range seenFiles {
-			if pathsOverlap(existing, cleanPath) {
+			if mounttarget.Overlaps(existing, cleanPath) {
 				return grpcstatus.Errorf(codes.InvalidArgument, "config.secret_files path %q overlaps path %q", cleanPath, existing)
 			}
 		}
@@ -76,20 +77,6 @@ func validateExecutionConfigSecretRefs(config *commonv1.ExecutionConfig) error {
 		}
 	}
 	return nil
-}
-
-func protectedSecretFileTarget(target string) bool {
-	for _, protected := range []string{"/bin", "/boot", "/dev", "/lib", "/lib64", "/proc", "/sbin", "/sys", "/usr", "/run/axern", "/var/run/axern"} {
-		if pathsOverlap(target, protected) {
-			return true
-		}
-	}
-	for _, protected := range []string{"/etc/group", "/etc/gshadow", "/etc/hostname", "/etc/hosts", "/etc/ld.so.preload", "/etc/passwd", "/etc/resolv.conf", "/etc/shadow"} {
-		if pathsOverlap(target, protected) {
-			return true
-		}
-	}
-	return false
 }
 
 func validateOptionalExecutionArgv(config *commonv1.ExecutionConfig) error {
@@ -150,11 +137,11 @@ func validateExecutionConfigImageMounts(config *commonv1.ExecutionConfig) error 
 		if target == "." || target == "/" || !strings.HasPrefix(target, "/") || pathHasParentReference(rawTarget) {
 			return grpcstatus.Errorf(codes.InvalidArgument, "config.image_mounts %q target must be an absolute container path below /", image)
 		}
-		if protectedImageMountTarget(target) {
+		if mounttarget.ProtectedForImage(target) {
 			return grpcstatus.Errorf(codes.InvalidArgument, "config.image_mounts target %q is protected", target)
 		}
 		for existing := range seenTargets {
-			if pathsOverlap(existing, target) {
+			if mounttarget.Overlaps(existing, target) {
 				return grpcstatus.Errorf(codes.InvalidArgument, "config.image_mounts target %q overlaps target %q", target, existing)
 			}
 		}
@@ -177,27 +164,12 @@ func validateImageMountNoSecretFileOverlap(config *commonv1.ExecutionConfig) err
 				continue
 			}
 			secretPath := path.Clean(strings.TrimSpace(secretFile.GetPath()))
-			if pathsOverlap(imageTarget, secretPath) {
+			if mounttarget.Overlaps(imageTarget, secretPath) {
 				return grpcstatus.Errorf(codes.InvalidArgument, "config.image_mounts target %q overlaps config.secret_files path %q", imageTarget, secretPath)
 			}
 		}
 	}
 	return nil
-}
-
-func protectedImageMountTarget(target string) bool {
-	for _, protected := range []string{"/bin", "/dev", "/etc", "/lib", "/lib64", "/mnt", "/proc", "/run", "/sbin", "/sys", "/usr"} {
-		if pathsOverlap(target, protected) {
-			return true
-		}
-	}
-	return false
-}
-
-func pathsOverlap(a, b string) bool {
-	a = path.Clean(a)
-	b = path.Clean(b)
-	return a == b || strings.HasPrefix(a, b+"/") || strings.HasPrefix(b, a+"/")
 }
 
 func pathHasParentReference(value string) bool {

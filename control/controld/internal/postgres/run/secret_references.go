@@ -76,20 +76,3 @@ func requiredRunSecretIDs(config *commonv1.ExecutionConfig, environmentSpec *env
 	sort.Strings(out)
 	return out
 }
-
-func deleteRunSecretReferences(ctx context.Context, tx pgx.Tx, runID string) error {
-	if _, err := tx.Exec(ctx, `DELETE FROM run_secret_references WHERE run_id = $1`, strings.TrimSpace(runID)); err != nil {
-		return fmt.Errorf("delete run Secret references: %w", err)
-	}
-	return nil
-}
-
-func deleteAllocationRunSecretReferences(ctx context.Context, tx pgx.Tx, allocationID string) error {
-	if _, err := tx.Exec(ctx, `
-		DELETE FROM run_secret_references
-		WHERE run_id = (SELECT run_id FROM allocations WHERE allocation_id = $1)
-	`, strings.TrimSpace(allocationID)); err != nil {
-		return fmt.Errorf("delete allocation Run Secret references: %w", err)
-	}
-	return nil
-}

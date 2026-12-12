@@ -32,6 +32,7 @@ func TestOpenExecSession(t *testing.T) {
 	session, err := OpenExecSession(context.Background(), &apipb.ExecSessionOpen{
 		Command: []string{"/bin/sh", "-c", "cat"},
 		Envs: []*apipb.KeyValue{
+			{Key: "B", Value: "old"}, nil, {Key: "", Value: "ignored"},
 			{Key: "B", Value: "2"},
 			{Key: "A", Value: "1"},
 		},
@@ -82,6 +83,9 @@ func TestOpenExecSession(t *testing.T) {
 	if string(client.stdin) != "payload" || !client.stdinClosed || client.signal != "TERM" {
 		t.Fatalf("client stdin = %q, closed = %v, signal = %q", string(client.stdin), client.stdinClosed, client.signal)
 	}
+	// Stream buffers belong to the reader and may be reused after emission.
+	client.stream[0].Stdout[0] = 'x'
+	client.stream[1].Stderr[0] = 'y'
 	if len(chunks) != 2 || string(chunks[0].Stdout) != "out" || string(chunks[1].Stderr) != "err" {
 		t.Fatalf("chunks = %#v", chunks)
 	}

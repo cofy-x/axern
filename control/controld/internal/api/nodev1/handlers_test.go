@@ -2,6 +2,7 @@ package nodev1
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
@@ -123,6 +124,7 @@ func TestBatchReportAllocationLifecycleAuthenticatesAndForwardsBatch(t *testing.
 	observations := []*controlnodev1.AllocationLifecycleObservation{
 		{AllocationID: "alloc-1", State: commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_STARTING, ObservedAt: timestamppb.New(now)},
 		{AllocationID: "alloc-2", State: commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_ACTIVE, ObservedAt: timestamppb.New(now)},
+		{AllocationID: "alloc-3", State: commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_STOPPED, ObservedAt: timestamppb.New(now)},
 	}
 
 	if _, err := server.BatchReportAllocationLifecycle(context.Background(), &controlnodev1.BatchReportAllocationLifecycleRequest{
@@ -131,7 +133,7 @@ func TestBatchReportAllocationLifecycleAuthenticatesAndForwardsBatch(t *testing.
 	}); err != nil {
 		t.Fatalf("BatchReportAllocationLifecycle() error = %v", err)
 	}
-	if allocations.calls != 1 || allocations.nodeID != "node-a" || len(allocations.observations) != 2 {
+	if allocations.calls != 1 || allocations.nodeID != "node-a" || len(allocations.observations) != len(observations) {
 		t.Fatalf("allocation control call = calls:%d node:%q observations:%d", allocations.calls, allocations.nodeID, len(allocations.observations))
 	}
 
@@ -149,32 +151,22 @@ func TestBatchReportAllocationLifecycleAuthenticatesAndForwardsBatch(t *testing.
 		t.Fatalf("allocation control calls after invalid batch = %d, want 1", allocations.calls)
 	}
 
-	_, err = server.BatchReportAllocationLifecycle(context.Background(), &controlnodev1.BatchReportAllocationLifecycleRequest{
-		NodeID: "node-a",
-		Observations: []*controlnodev1.AllocationLifecycleObservation{{
-			AllocationID: "alloc-1",
-			State:        commonv1.AllocationLifecycleState(999),
-		}},
-	})
-	if grpcstatus.Code(err) != codes.InvalidArgument {
-		t.Fatalf("unknown allocation lifecycle error = %v, want InvalidArgument", err)
-	}
-	if allocations.calls != 1 {
-		t.Fatalf("allocation control calls after unknown lifecycle state = %d, want 1", allocations.calls)
-	}
-
-	_, err = server.BatchReportAllocationLifecycle(context.Background(), &controlnodev1.BatchReportAllocationLifecycleRequest{
-		NodeID: "node-a",
-		Observations: []*controlnodev1.AllocationLifecycleObservation{{
-			AllocationID: "alloc-1",
-			State:        commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_RELEASING,
-		}},
-	})
-	if grpcstatus.Code(err) != codes.InvalidArgument {
-		t.Fatalf("control-plane allocation lifecycle state error = %v, want InvalidArgument", err)
-	}
-	if allocations.calls != 1 {
-		t.Fatalf("allocation control calls after control-plane state = %d, want 1", allocations.calls)
+	for _, state := range []commonv1.AllocationLifecycleState{
+		commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_UNSPECIFIED,
+		commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_BOUND,
+		commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_RELEASING,
+		commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_RELEASED,
+		commonv1.AllocationLifecycleState(999),
+	} {
+		_, err := server.BatchReportAllocationLifecycle(context.Background(), &controlnodev1.BatchReportAllocationLifecycleRequest{
+			NodeID: "node-a",
+			Observations: []*controlnodev1.AllocationLifecycleObservation{{
+				AllocationID: "alloc-1", State: state, ObservedAt: timestamppb.New(now),
+			}},
+		})
+		if grpcstatus.Code(err) != codes.InvalidArgument || allocations.calls != 1 {
+			t.Fatalf("report state %v: error = %v, allocation control calls = %d", state, err, allocations.calls)
+		}
 	}
 
 	_, err = server.BatchReportAllocationLifecycle(context.Background(), &controlnodev1.BatchReportAllocationLifecycleRequest{
@@ -183,6 +175,7 @@ func TestBatchReportAllocationLifecycleAuthenticatesAndForwardsBatch(t *testing.
 			AllocationID:   "alloc-1",
 			State:          commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_ACTIVE,
 			DiagnosticCode: commonv1.WorkloadDiagnosticCode(999),
+			ObservedAt:     timestamppb.New(now),
 		}},
 	})
 	if grpcstatus.Code(err) != codes.InvalidArgument {
@@ -225,6 +218,14 @@ func TestBatchReportAllocationLifecycleAuthenticatesAndForwardsBatch(t *testing.
 	}
 	if allocations.calls != 1 {
 		t.Fatalf("allocation control calls after invalid auth = %d, want 1", allocations.calls)
+	}
+
+	allocations.lifecycleErr = grpcstatus.Error(codes.Aborted, "report transaction failed")
+	response, err := server.BatchReportAllocationLifecycle(context.Background(), &controlnodev1.BatchReportAllocationLifecycleRequest{
+		NodeID: "node-a", Observations: observations,
+	})
+	if err != allocations.lifecycleErr || response != nil {
+		t.Fatalf("failed lifecycle report returned response %v, error %v", response, err)
 	}
 }
 
@@ -272,6 +273,42 @@ func TestBatchReportAllocationCapabilityConditionsIsAuthenticatedAndConditionOnl
 	})
 	if grpcstatus.Code(err) != codes.PermissionDenied || allocations.conditionCalls != 1 {
 		t.Fatalf("unauthenticated condition report error=%v calls=%d", err, allocations.conditionCalls)
+	}
+}
+
+func TestAllocationReportBatchLimits(t *testing.T) {
+	now := time.Now()
+	nodeStore := controldtest.NewMemoryNodeStore()
+	nodeStore.Admit("node-a", now)
+	allocations := &fakeAllocationControl{}
+	server := New(Dependencies{Now: func() time.Time { return now }, NodeStore: nodeStore, Allocations: allocations})
+	lifecycle := &controlnodev1.BatchReportAllocationLifecycleRequest{NodeID: "node-a"}
+	conditions := &controlnodev1.BatchReportAllocationCapabilityConditionsRequest{NodeID: "node-a"}
+	for i := range 256 {
+		id := strconv.Itoa(i)
+		lifecycle.Observations = append(lifecycle.Observations, &controlnodev1.AllocationLifecycleObservation{
+			AllocationID: id, State: commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_STARTING, ObservedAt: timestamppb.New(now),
+		})
+		report := validCapabilityConditionReport(now)
+		report.AllocationID = id
+		conditions.Reports = append(conditions.Reports, report)
+	}
+	if _, err := server.BatchReportAllocationLifecycle(t.Context(), lifecycle); err != nil {
+		t.Fatalf("report 256 lifecycles: %v", err)
+	}
+	if _, err := server.BatchReportAllocationCapabilityConditions(t.Context(), conditions); err != nil {
+		t.Fatalf("report 256 conditions: %v", err)
+	}
+	// The request limit is checked before individual items or persistence.
+	lifecycle.Observations = append(lifecycle.Observations, nil)
+	conditions.Reports = append(conditions.Reports, nil)
+	_, err := server.BatchReportAllocationLifecycle(t.Context(), lifecycle)
+	if grpcstatus.Convert(err).Message() != "allocation lifecycle batch exceeds limit 256" || grpcstatus.Code(err) != codes.InvalidArgument || allocations.calls != 1 {
+		t.Fatalf("report 257 lifecycles: error = %v, store calls = %d", err, allocations.calls)
+	}
+	_, err = server.BatchReportAllocationCapabilityConditions(t.Context(), conditions)
+	if grpcstatus.Convert(err).Message() != "allocation capability condition batch exceeds limit 256" || grpcstatus.Code(err) != codes.InvalidArgument || allocations.conditionCalls != 1 {
+		t.Fatalf("report 257 conditions: error = %v, store calls = %d", err, allocations.conditionCalls)
 	}
 }
 
@@ -346,6 +383,7 @@ type fakeTunnelControl struct {
 }
 
 type fakeAllocationControl struct {
+	lifecycleErr     error
 	calls            int
 	nodeID           string
 	observations     []*controlnodev1.AllocationLifecycleObservation
@@ -354,21 +392,17 @@ type fakeAllocationControl struct {
 	conditionReports []*controlnodev1.AllocationCapabilityConditionReport
 }
 
-func (f *fakeAllocationControl) BatchReportAllocationLifecycle(_ context.Context, nodeID string, observations []*controlnodev1.AllocationLifecycleObservation, _ time.Time) ([]string, error) {
+func (f *fakeAllocationControl) BatchReportAllocationLifecycle(_ context.Context, nodeID string, observations []*controlnodev1.AllocationLifecycleObservation, _ time.Time) error {
 	f.calls++
 	f.nodeID = nodeID
 	f.observations = append([]*controlnodev1.AllocationLifecycleObservation(nil), observations...)
-	return nil, nil
+	return f.lifecycleErr
 }
 
 func (f *fakeAllocationControl) BatchReportAllocationCapabilityConditions(_ context.Context, nodeID string, reports []*controlnodev1.AllocationCapabilityConditionReport, _ time.Time) error {
 	f.conditionCalls++
 	f.conditionNodeID = nodeID
 	f.conditionReports = append([]*controlnodev1.AllocationCapabilityConditionReport(nil), reports...)
-	return nil
-}
-
-func (f *fakeAllocationControl) ReconcileNodeInventory(context.Context, allocationkernel.NodeInventorySnapshot, time.Time) error {
 	return nil
 }
 

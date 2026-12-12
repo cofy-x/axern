@@ -13,10 +13,18 @@ type AvailabilityReconciler interface {
 	ReconcileUnavailableNodes(ctx context.Context, now time.Time) error
 }
 
+type NodeLoader interface {
+	Load(context.Context) ([]*nodekernel.Record, error)
+}
+
+type UnavailableNodeAllocations interface {
+	ReconcileNodeUnavailable(ctx context.Context, nodeID string, now time.Time) error
+}
+
 type AvailabilityReconcilerDeps struct {
-	Nodes           nodekernel.Store
+	Nodes           NodeLoader
 	Lifecycle       NodeLifecycleRegistry
-	Allocations     AllocationControl
+	Allocations     UnavailableNodeAllocations
 	HeartbeatWindow time.Duration
 }
 
@@ -34,9 +42,9 @@ func NewAvailabilityReconciler(deps AvailabilityReconcilerDeps) AvailabilityReco
 }
 
 type availabilityReconciler struct {
-	nodes           nodekernel.Store
+	nodes           NodeLoader
 	lifecycle       NodeLifecycleRegistry
-	allocations     AllocationControl
+	allocations     UnavailableNodeAllocations
 	heartbeatWindow time.Duration
 }
 

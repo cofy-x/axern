@@ -4,7 +4,6 @@ import (
 	"io"
 	"time"
 
-	capabilitycontract "github.com/cofy-x/axern/lib/go/nodecapability"
 	adminv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/admin/v1"
 	capabilityv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/capability/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -86,14 +85,6 @@ func capabilityEvidenceIdentityLabel(evidence *capabilityv1.CapabilityEvidence) 
 	default:
 		return ""
 	}
-}
-
-func capabilityProviderLabel(key *capabilityv1.CapabilityKey) string {
-	provider, _, err := capabilitycontract.ObservationOwner(key)
-	if err != nil {
-		return ""
-	}
-	return capabilityEnumLabel(provider.String(), "CAPABILITY_PROVIDER_")
 }
 
 func capabilityAge(observedAt *timestamppb.Timestamp) string {

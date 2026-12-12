@@ -68,7 +68,10 @@ func TestPostgresRunStaleNodeHeartbeatFailsRunThenReleasesAllocation(t *testing.
 	allocationID := runResp.GetRun().GetAllocationID()
 
 	now = now.Add(30 * time.Second)
-	app.reconcileV1()
+	reconcilePendingRuns(t, app, now)
+	if err := app.nodeReconciler.ReconcileUnavailableNodes(t.Context(), now); err != nil {
+		t.Fatalf("ReconcileUnavailableNodes() error = %v", err)
+	}
 
 	gotResp, err := public.GetRun(context.Background(), &runv1.GetRunRequest{RunID: runResp.GetRun().GetID()})
 	if err != nil {
@@ -84,7 +87,7 @@ func TestPostgresRunStaleNodeHeartbeatFailsRunThenReleasesAllocation(t *testing.
 		t.Fatalf("run diagnostic_code = %v, want runtime start error", gotResp.GetRun().GetDiagnosticCode())
 	}
 	assertAllocationReleasePending(t, app, allocationID)
-	app.reconcileV1()
+	reconcilePendingRuns(t, app, now)
 	if len(lifecycle.DeleteRequests) != 1 {
 		t.Fatalf("delete requests for unavailable node allocation = %d, want 1", len(lifecycle.DeleteRequests))
 	}
@@ -115,7 +118,7 @@ func TestPostgresRunStartCreateFailureRetriesBeforeFailing(t *testing.T) {
 	allocationID := runResp.GetRun().GetAllocationID()
 
 	lifecycle.CreateErr = errors.New("node temporarily unavailable")
-	app.reconcileV1()
+	reconcilePendingRuns(t, app, now)
 
 	gotResp, err := public.GetRun(context.Background(), &runv1.GetRunRequest{RunID: runResp.GetRun().GetID()})
 	if err != nil {
@@ -146,7 +149,7 @@ func TestPostgresRunStartCreateFailureRetriesBeforeFailing(t *testing.T) {
 
 	lifecycle.CreateErr = nil
 	now = nextRunAt
-	app.reconcileV1()
+	reconcilePendingRuns(t, app, now)
 
 	var queueItems int
 	if err := app.db.Pool().QueryRow(context.Background(), `
@@ -185,7 +188,7 @@ func TestPostgresRunCreateRetryExhaustionReleasesAllocation(t *testing.T) {
 
 	lifecycle.CreateErr = errors.New("node create unavailable")
 	for i := 1; i <= allocationkernel.CreateRetryMaxAttempts; i++ {
-		app.reconcileV1()
+		reconcilePendingRuns(t, app, now)
 		now = now.Add(allocationkernel.CreateRetryDelay(i))
 	}
 
@@ -227,7 +230,7 @@ func TestPostgresRunCancelAtomicallyReplacesCreateIntentWithDeleteIntent(t *test
 	allocationID := runResp.GetRun().GetAllocationID()
 
 	lifecycle.CreateErr = errors.New("node create temporarily unavailable")
-	app.reconcileV1()
+	reconcilePendingRuns(t, app, now)
 
 	if _, err := public.CancelRun(context.Background(), &runv1.CancelRunRequest{RunID: runResp.GetRun().GetID()}); err != nil {
 		t.Fatalf("CancelRun() error = %v", err)
@@ -424,9 +427,7 @@ func TestPostgresRunCancelDeleteRetryEventuallyReleasesAllocationResources(t *te
 	}
 
 	lifecycle.DeleteErr = nil
-	if err := app.runReconciler.ReconcilePending(context.Background(), now); err != nil {
-		t.Fatalf("ReconcilePending() error = %v", err)
-	}
+	reconcilePendingRuns(t, app, now)
 	if len(lifecycle.DeleteRequests) != 1 {
 		t.Fatalf("delete requests = %d, want one durable-intent delivery", len(lifecycle.DeleteRequests))
 	}
@@ -518,9 +519,7 @@ func TestPostgresRunKernelCancelRevokesAccessGrantAndReleasesAllocationResources
 	if chargedAllocations != 1 {
 		t.Fatalf("charged allocations before durable delete delivery = %d, want 1", chargedAllocations)
 	}
-	if err := app.runReconciler.ReconcilePending(context.Background(), now); err != nil {
-		t.Fatalf("ReconcilePending(delete intent) error = %v", err)
-	}
+	reconcilePendingRuns(t, app, now)
 	if len(lifecycle.DeleteRequests) != 1 {
 		t.Fatalf("delete requests after reconcile = %d, want 1", len(lifecycle.DeleteRequests))
 	}

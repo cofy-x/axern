@@ -139,12 +139,6 @@ class WorkspaceClientTest(unittest.TestCase):
             client.delete_workspace("ws-retained")
         self.assertEqual(len(stub.requests), count + 2)
 
-    def test_invalid_capacity_rejected_before_any_rpc(self) -> None:
-        client = AxernClient.__new__(AxernClient)
-        for capacity in (True, 512.0, 513, 0, -512):
-            with self.assertRaises(ValueError):
-                client.create_workspace(node_id="node-a", capacity_bytes=capacity, inode_limit=64)
-
     def test_required_attachment_never_invokes_old_create_run(self) -> None:
         client = AxernClient.__new__(AxernClient)
         channel = _OldRunChannel()
@@ -166,12 +160,13 @@ class WorkspaceClientTest(unittest.TestCase):
 
     def test_ready_waiter_waits_for_detached_writer_and_checks_identity(self) -> None:
         client = AxernClient.__new__(AxernClient)
+        provisioning = workspace_pb2.Workspace(id="ws-a", status=workspace_pb2.WORKSPACE_STATUS_PROVISIONING)
         busy = workspace_pb2.Workspace(id="ws-a", status=workspace_pb2.WORKSPACE_STATUS_READY, attached_allocation_id="alloc-a")
         free = workspace_pb2.Workspace(id="ws-a", status=workspace_pb2.WORKSPACE_STATUS_READY)
-        cast(Any, client).get_workspace = mock.Mock(side_effect=[busy, free])
+        cast(Any, client).get_workspace = mock.Mock(side_effect=[provisioning, busy, free])
         with mock.patch("axern_sdk.client.time.sleep"):
             self.assertFalse(client.wait_workspace_ready("ws-a").attached_allocation_id)
-        self.assertEqual(cast(Any, client).get_workspace.call_count, 2)
+        self.assertEqual(cast(Any, client).get_workspace.call_count, 3)
         cast(Any, client).get_workspace = mock.Mock(return_value=workspace_pb2.Workspace(id="different", status=workspace_pb2.WORKSPACE_STATUS_READY))
         with self.assertRaises(SandboxLifecycleError):
             client.wait_workspace_ready("ws-a")
@@ -205,11 +200,26 @@ class AsyncWorkspaceClientTest(unittest.IsolatedAsyncioTestCase):
             await client.delete_workspace("ws-retained")
         self.assertEqual(len(stub.requests), count + 2)
 
-    async def test_async_invalid_capacity_rejected_before_any_rpc(self) -> None:
-        client = AsyncAxernClient.__new__(AsyncAxernClient)
-        for capacity in (True, 512.0, 513, 0, -512):
-            with self.assertRaises(ValueError):
-                await client.create_workspace(node_id="node-a", capacity_bytes=capacity, inode_limit=64)
+    async def test_invalid_creation_is_rejected_before_opening_transport(self) -> None:
+        sync_client = AxernClient.__new__(AxernClient)
+        async_client = AsyncAxernClient.__new__(AsyncAxernClient)
+        for node_id, capacity, inodes in (
+            ("", 512, 64),
+            ("node-a", True, 64),
+            ("node-a", 512.0, 64),
+            ("node-a", 513, 64),
+            ("node-a", 0, 64),
+            ("node-a", -512, 64),
+            ("node-a", 2**63, 64),
+            ("node-a", 512, True),
+            ("node-a", 512, 0),
+            ("node-a", 512, 2**63),
+        ):
+            with self.subTest(node_id=node_id, capacity=capacity, inodes=inodes):
+                with self.assertRaises(ValueError):
+                    sync_client.create_workspace(node_id=node_id, capacity_bytes=capacity, inode_limit=inodes)
+                with self.assertRaises(ValueError):
+                    await async_client.create_workspace(node_id=node_id, capacity_bytes=capacity, inode_limit=inodes)
 
     async def test_async_sandbox_close_retains_workspace(self) -> None:
         client = _AsyncFakeClient()
@@ -232,14 +242,38 @@ class AsyncWorkspaceClientTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(channel.methods, ["/axern.control.run.v1.RunControl/SubmitRun"])
         self.assertEqual(channel.legacy_calls, 0)
 
+    async def test_unavailable_observation_preserves_reason_without_polling_again(self) -> None:
+        sync_client = AxernClient.__new__(AxernClient)
+        async_client = AsyncAxernClient.__new__(AsyncAxernClient)
+        for status in (
+            workspace_pb2.WORKSPACE_STATUS_UNSPECIFIED,
+            workspace_pb2.WORKSPACE_STATUS_UNAVAILABLE,
+            workspace_pb2.WORKSPACE_STATUS_DELETING,
+            workspace_pb2.WORKSPACE_STATUS_DELETED,
+            999,
+        ):
+            with self.subTest(status=status):
+                value = workspace_pb2.Workspace(id="ws-a", status=status, message="reason")
+                sync_get = mock.Mock(side_effect=[value])
+                async_get = mock.AsyncMock(side_effect=[value])
+                cast(Any, sync_client).get_workspace = sync_get
+                cast(Any, async_client).get_workspace = async_get
+                with self.assertRaisesRegex(SandboxLifecycleError, "workspace ws-a is unavailable: reason"):
+                    sync_client.wait_workspace_ready("ws-a")
+                with self.assertRaisesRegex(SandboxLifecycleError, "workspace ws-a is unavailable: reason"):
+                    await async_client.wait_workspace_ready("ws-a")
+                sync_get.assert_called_once()
+                async_get.assert_awaited_once()
+
     async def test_async_ready_waiter_observes_writer_cleanup(self) -> None:
         client = AsyncAxernClient.__new__(AsyncAxernClient)
+        provisioning = workspace_pb2.Workspace(id="ws-a", status=workspace_pb2.WORKSPACE_STATUS_PROVISIONING)
         busy = workspace_pb2.Workspace(id="ws-a", status=workspace_pb2.WORKSPACE_STATUS_READY, attached_allocation_id="alloc-a")
         free = workspace_pb2.Workspace(id="ws-a", status=workspace_pb2.WORKSPACE_STATUS_READY)
-        cast(Any, client).get_workspace = mock.AsyncMock(side_effect=[busy, free])
+        cast(Any, client).get_workspace = mock.AsyncMock(side_effect=[provisioning, busy, free])
         with mock.patch("axern_sdk.async_client.asyncio.sleep", new=mock.AsyncMock()):
             self.assertFalse((await client.wait_workspace_ready("ws-a")).attached_allocation_id)
-        self.assertEqual(cast(Any, client).get_workspace.await_count, 2)
+        self.assertEqual(cast(Any, client).get_workspace.await_count, 3)
         cast(Any, client).get_workspace = mock.AsyncMock(return_value=workspace_pb2.Workspace(id="different", status=workspace_pb2.WORKSPACE_STATUS_READY))
         with self.assertRaises(SandboxLifecycleError):
             await client.wait_workspace_ready("ws-a")

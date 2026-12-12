@@ -290,13 +290,6 @@ func (c *CgroupManager) Status() ([]string, []string) {
 	return c.usingID.Keys(), c.idleID.List()
 }
 
-func (c *CgroupManager) MaxSize() int {
-	if c.size == 0 {
-		return config.DefaultMaxContainerNum
-	}
-	return c.size
-}
-
 func (c *CgroupManager) ResourceName() ResourceName {
 	return CgroupResourceName
 }

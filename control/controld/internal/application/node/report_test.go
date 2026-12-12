@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	allocationkernel "github.com/cofy-x/axern/control/controld/internal/kernel/allocation"
 	nodekernel "github.com/cofy-x/axern/control/controld/internal/kernel/node"
 	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
 )
@@ -58,12 +59,28 @@ func TestReporterPublishesCommittedReport(t *testing.T) {
 	}
 }
 
+type reportAllocationsSpy struct {
+	executionIDs       []string
+	executionListCalls int
+	inventoryCalls     int
+}
+
+func (s *reportAllocationsSpy) ReconcileNodeInventory(context.Context, allocationkernel.NodeInventorySnapshot, time.Time) error {
+	s.inventoryCalls++
+	return nil
+}
+
+func (s *reportAllocationsSpy) ListNodeExecutionAllocationIDs(context.Context, string) ([]string, error) {
+	s.executionListCalls++
+	return s.executionIDs, nil
+}
+
 func TestReporterRenewsBoundAllocationsWhileNodeRecovers(t *testing.T) {
 	now := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
 	summary := &nodev1.NodeSummary{} // A restarting axnoded is not ready yet.
 	record := &nodekernel.Record{NodeID: "node-a", NodeTarget: "node-a:25001", Summary: summary, LastHeartbeatAt: now}
 	registry := &reportRegistrySpy{}
-	allocations := &fakeAvailabilityAllocations{executionIDs: []string{"allocation-a"}}
+	allocations := &reportAllocationsSpy{executionIDs: []string{"allocation-a"}}
 	reporter := NewReporter(reportStoreStub{record: record}, registry, allocations, func() time.Time { return now })
 
 	got, err := reporter.Report(context.Background(), nodekernel.ReportParams{NodeID: "node-a", Now: now})

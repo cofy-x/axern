@@ -92,9 +92,7 @@ func (s *Store) Close() {
 }
 
 var (
-	_ runkernel.EnvironmentStore   = (*Store)(nil)
-	_ runkernel.RunStore           = (*Store)(nil)
-	_ runkernel.AccessGrantStore   = (*Store)(nil)
-	_ runkernel.AllocationReporter = (*Store)(nil)
-	_ runkernel.ReconcileStore     = (*Store)(nil)
+	_ runkernel.EnvironmentStore = (*Store)(nil)
+	_ runkernel.RunStore         = (*Store)(nil)
+	_ runkernel.ReconcileStore   = (*Store)(nil)
 )

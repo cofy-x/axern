@@ -13,7 +13,6 @@ import (
 	pgaudit "github.com/cofy-x/axern/control/controld/internal/postgres/audit"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type Store struct{ db *postgres.DB }
@@ -104,7 +103,7 @@ func (s *Store) CreatePrincipal(ctx context.Context, actorID, name, displayName 
 		_, err := tx.Exec(ctx, `INSERT INTO principals (principal_id, name, display_name, kind, status, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$6)`, principal.ID, principal.Name, principal.DisplayName, principal.Kind, principal.Status, principal.CreatedAt)
 		return err
 	})
-	if uniqueViolation(err) {
+	if postgres.IsUniqueViolation(err) {
 		return accesskernel.Principal{}, accesskernel.ErrAlreadyExists
 	}
 	return principal, err
@@ -175,7 +174,7 @@ func (s *Store) AddCredential(ctx context.Context, actorID, principalID, label s
 		_, err := tx.Exec(ctx, `INSERT INTO principal_credentials (credential_id,principal_id,kind,fingerprint,expires_at,label,created_at) VALUES ($1,$2,$7,$3,$4,$5,$6)`, credential.ID, principalID, material.Fingerprint[:], credential.ExpiresAt, credential.Label, credential.CreatedAt, material.Kind)
 		return err
 	})
-	if uniqueViolation(err) {
+	if postgres.IsUniqueViolation(err) {
 		return accesskernel.Credential{}, accesskernel.ErrAlreadyExists
 	}
 	return credential, err
@@ -257,7 +256,7 @@ func (s *Store) GrantBinding(ctx context.Context, actorID, principalID string, s
 		_, err := tx.Exec(ctx, `INSERT INTO role_bindings(binding_id,principal_id,scope_type,namespace,role,created_by_principal_id,created_at) VALUES($1,$2,$3,NULLIF($4,''),$5,$6,$7)`, b.ID, b.PrincipalID, b.Scope, b.Namespace, b.Role, b.CreatedByPrincipalID, b.CreatedAt)
 		return err
 	})
-	if uniqueViolation(err) {
+	if postgres.IsUniqueViolation(err) {
 		return accesskernel.Binding{}, accesskernel.ErrAlreadyExists
 	}
 	return b, err
@@ -364,9 +363,4 @@ func ensureActivePlatformAdminTx(ctx context.Context, tx pgx.Tx, now time.Time) 
 		return fmt.Errorf("%w: access policy change would remove the last active platform administrator", accesskernel.ErrFailedPrecondition)
 	}
 	return nil
-}
-
-func uniqueViolation(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }

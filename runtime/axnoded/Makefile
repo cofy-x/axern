@@ -5,7 +5,7 @@ GO ?= go
 GOFLAGS ?= -mod=vendor
 
 # Root directory of the project (absolute path).
-ROOTDIR=$(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+ROOTDIR:=$(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 REPO_ROOT=$(abspath $(ROOTDIR)/../..)
 SDK_PROTO_DIR=$(REPO_ROOT)/sdk/proto
 
@@ -17,8 +17,6 @@ PKG=github.com/cofy-x/axern/runtime/axnoded
 
 GOOS ?= $(shell $(GO) env GOOS)
 GOARCH ?= $(shell $(GO) env GOARCH)
-SDK_PROTO_BIN_DIR=$(SDK_PROTO_DIR)/bin/$(GOOS)-$(GOARCH)
-SDK_PROTO_GO_FIX_ACRONYM=$(SDK_PROTO_BIN_DIR)/go-fix-acronym
 
 WHALE = "🇩"
 ONI = "👹"
@@ -137,20 +135,21 @@ bin/protoc-gen-go-fieldpath: cmd/protoc-gen-go-fieldpath FORCE
 
 FORCE:
 
+ifneq ($(filter protos protos-shared gen-protoc-internal,$(MAKECMDGOALS)),)
+include $(SDK_PROTO_DIR)/tools.mk
+endif
+
 .PHONY: protos-shared gen-protoc-internal
-protos-shared:
+protos-shared: $(PROTOC_GEN_GO) $(GO_FIX_ACRONYM)
 	$(MAKE) -C $(SDK_PROTO_DIR) generate-go
 
-$(SDK_PROTO_GO_FIX_ACRONYM):
-	$(MAKE) -C $(SDK_PROTO_DIR) tools
-
-gen-protoc-internal: $(SDK_PROTO_GO_FIX_ACRONYM)
-	PATH="$(SDK_PROTO_BIN_DIR):$$PATH" protoc -I . -I $(REPO_ROOT)/sdk/proto --go_out=. --go_opt=paths=source_relative internal/apipb/v1/*.proto
+gen-protoc-internal: $(PROTOC_GEN_GO) $(GO_FIX_ACRONYM)
+	protoc --plugin=protoc-gen-go="$(PROTOC_GEN_GO)" -I . -I $(REPO_ROOT)/sdk/proto --go_out=. --go_opt=paths=source_relative internal/apipb/v1/*.proto
 	@set -e; for generated in internal/apipb/v1/*.pb.go; do \
 		sed -i.bak -E 's|^(//[[:space:]]+protoc[[:space:]]+).*$$|\1(unknown)|' "$${generated}"; \
 		rm -f "$${generated}.bak"; \
 	done
-	PATH="$(SDK_PROTO_BIN_DIR):$$PATH" $(SDK_PROTO_GO_FIX_ACRONYM) -w -a '(Id|Io|Uuid|Os)$$' $$(find internal/apipb -name '*.pb.go')
+	$(GO_FIX_ACRONYM) -w -a '(Id|Io|Uuid|Os)$$' $$(find internal/apipb -name '*.pb.go')
 
 protos: protos-shared gen-protoc-internal ## regenerate protobuf code
 	@echo "$(WHALE) $@"
