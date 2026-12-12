@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/cofy-x/axern/lib/go/networkpolicy"
 	"github.com/cofy-x/axern/runtime/axnoded/config"
@@ -120,24 +119,6 @@ func (h *Controller) registerCreatedContainerLifecycle(
 	return nil
 }
 
-func (h *Controller) cleanupCreatedRuntime(handler contract.SandboxRuntime, resource container.OccupiedResource, cause error) error {
-	cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	_, deleteErr := handler.DeleteContainer(cleanupCtx, &apipb.DeleteContainerRequest{ID: resource.ID, Timeout: 0}, contract.HandlerOptions{ContainerID: resource.ID, ForceDelete: true, EnforcementManifest: h.EnforcementManifest(resource.ID)})
-	if deleteErr != nil && !isDeleteNotFound(deleteErr) {
-		// Runtime ownership is still uncertain. Releasing its cgroup, network, or
-		// storage would make the surviving process unaccounted and uncleanable.
-		return errors.Join(cause, errRuntimeCleanupPending, fmt.Errorf("delete unregistered runtime: %w", deleteErr))
-	}
-	if err := h.sandboxNetworking().CleanupActivationNetwork(resource); err != nil {
-		return errors.Join(cause, errRuntimeCleanupPending, fmt.Errorf("cleanup unregistered runtime network: %w", err))
-	}
-	if err := h.containers().DeleteAfterConfirmedRuntimeDelete(resource.ID, resource); err != nil {
-		return errors.Join(cause, errRuntimeCleanupPending, fmt.Errorf("finalize failed runtime resources: %w", err))
-	}
-	return cause
-}
-
 func preparedContainerMetadata(prepared *contract.PreparedContainer) *apipb.ContainerMetadata {
 	if prepared == nil {
 		return nil
@@ -160,10 +141,6 @@ func (h *Controller) syncCreatedContainerStatus(ctx context.Context, containerID
 		}
 		return
 	}
-}
-
-func (h *Controller) prepareContainerCreate(ctx context.Context, traceID string, request *apipb.CreateContainerRequest, resourceSpec *commonv1.ResourceSpec) (contract.SandboxRuntime, container.OccupiedResource, error) {
-	return h.prepareContainerResources(ctx, traceID, request.GetID(), request.GetEnvs(), resourceSpec, nil)
 }
 
 // prepareContainerResources is the node-local admission boundary. Allocation
