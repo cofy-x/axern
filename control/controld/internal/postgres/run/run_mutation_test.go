@@ -8,6 +8,7 @@ import (
 	accesskernel "github.com/cofy-x/axern/control/controld/internal/kernel/access"
 	tunnelkernel "github.com/cofy-x/axern/control/controld/internal/kernel/tunnel"
 	pgtunnel "github.com/cofy-x/axern/control/controld/internal/postgres/tunnel"
+	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
 	tunnelv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
 	"google.golang.org/grpc/codes"
@@ -32,8 +33,8 @@ func TestCancelRunRevokesTunnelAccessInSameTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.Pool().Exec(ctx, `
-		INSERT INTO runs(run_id, namespace, environment_id, status, config, environment_spec, resolved_environment_spec, labels, created_at, updated_at)
-		VALUES ('run-cancel-tunnel', 'default', 'env-cancel-tunnel', 'RUN_STATUS_RUNNING', '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, $1, $1)
+		INSERT INTO runs(run_id, namespace, environment_id, status, message, diagnostic_code, config, environment_spec, resolved_environment_spec, labels, created_at, updated_at)
+		VALUES ('run-cancel-tunnel', 'default', 'env-cancel-tunnel', 'RUN_STATUS_RUNNING', 'node diagnostic', 'WORKLOAD_DIAGNOSTIC_CODE_ALLOCATION_CLEANUP_REQUESTED', '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, $1, $1)
 	`, now); err != nil {
 		t.Fatal(err)
 	}
@@ -77,6 +78,9 @@ func TestCancelRunRevokesTunnelAccessInSameTransaction(t *testing.T) {
 	}
 	if cancelled.GetStatus() != runv1.RunStatus_RUN_STATUS_CANCELLED {
 		t.Fatalf("cancelled Run status = %v", cancelled.GetStatus())
+	}
+	if cancelled.GetMessage() != "node diagnostic" || cancelled.GetDiagnosticCode() != commonv1.WorkloadDiagnosticCode_WORKLOAD_DIAGNOSTIC_CODE_ALLOCATION_CLEANUP_REQUESTED {
+		t.Fatalf("cancellation changed the last node diagnostic: %v %q", cancelled.GetDiagnosticCode(), cancelled.GetMessage())
 	}
 	var allocationState string
 	if err := db.Pool().QueryRow(ctx, "SELECT lifecycle_state FROM allocations WHERE allocation_id = 'alloc-cancel-tunnel'").Scan(&allocationState); err != nil {

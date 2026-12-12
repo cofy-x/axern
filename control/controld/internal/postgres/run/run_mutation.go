@@ -9,6 +9,7 @@ import (
 
 	allocationkernel "github.com/cofy-x/axern/control/controld/internal/kernel/allocation"
 	pgallocation "github.com/cofy-x/axern/control/controld/internal/postgres/allocation"
+	pgrunstatus "github.com/cofy-x/axern/control/controld/internal/postgres/run/status"
 	pgtunnel "github.com/cofy-x/axern/control/controld/internal/postgres/tunnel"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
@@ -20,16 +21,17 @@ import (
 )
 
 func (s *Store) MarkAllocationCreateFailed(ctx context.Context, allocationID, claimOwner string, message string, now time.Time) (*runv1.Run, error) {
+	allocationID = strings.TrimSpace(allocationID)
 	var run *runv1.Run
 	err := s.db.WithTx(ctx, runTransaction, func(tx pgx.Tx) error {
-		var exists bool
+		var runID string
 		if err := tx.QueryRow(ctx, `
-			SELECT TRUE
+			SELECT a.run_id
 			FROM allocations a
 			JOIN runs r ON r.run_id = a.run_id
 			WHERE a.allocation_id = $1
 			FOR UPDATE OF a, r
-		`, strings.TrimSpace(allocationID)).Scan(&exists); errors.Is(err, pgx.ErrNoRows) {
+		`, allocationID).Scan(&runID); errors.Is(err, pgx.ErrNoRows) {
 			return grpcstatus.Errorf(codes.NotFound, "allocation %q not found", allocationID)
 		} else if err != nil {
 			return fmt.Errorf("lock allocation after create failure: %w", err)
@@ -44,16 +46,8 @@ func (s *Store) MarkAllocationCreateFailed(ctx context.Context, allocationID, cl
 		`, allocationID, commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_RELEASING.String(), now.UTC(), commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_RELEASED.String()); err != nil {
 			return fmt.Errorf("mark allocation releasing after create failure: %w", err)
 		}
-		if _, err := tx.Exec(ctx, `
-			UPDATE runs
-			SET status = $2, diagnostic_code = $3, message = $4, version = version + 1, updated_at = $5
-			WHERE run_id = (SELECT run_id FROM allocations WHERE allocation_id = $1)
-			  AND status <> ALL($6::text[])
-		`, allocationID, runv1.RunStatus_RUN_STATUS_FAILED.String(), commonv1.WorkloadDiagnosticCode_WORKLOAD_DIAGNOSTIC_CODE_RUNTIME_START_ERROR.String(), message, now.UTC(), runstate.TerminalNames()); err != nil {
+		if _, err := pgrunstatus.FailStartup(ctx, tx, runID, message, now); err != nil {
 			return fmt.Errorf("mark run failed: %w", err)
-		}
-		if err := deleteAllocationRunSecretReferences(ctx, tx, allocationID); err != nil {
-			return err
 		}
 		updated, err := pgallocation.ScheduleClaimedReconcile(ctx, tx, allocationkernel.ScheduleReconcileRequest{
 			AllocationID: allocationID,
@@ -87,11 +81,7 @@ func (s *Store) CancelRun(ctx context.Context, runID string, now time.Time) (*ru
 			return err
 		}
 		if !runstate.IsTerminal(run.GetStatus()) {
-			if _, err := tx.Exec(ctx, `
-				UPDATE runs
-				SET status = $2, version = version + 1, updated_at = $3
-				WHERE run_id = $1
-			`, run.GetID(), runv1.RunStatus_RUN_STATUS_CANCELLED.String(), now.UTC()); err != nil {
+			if err := pgrunstatus.Cancel(ctx, tx, run.GetID(), now); err != nil {
 				return fmt.Errorf("cancel run: %w", err)
 			}
 			if _, err := tx.Exec(ctx, `
@@ -110,9 +100,6 @@ func (s *Store) CancelRun(ctx context.Context, runID string, now time.Time) (*ru
 				ReasonCode:    tunnelv1.TunnelSessionEventReasonCode_TUNNEL_SESSION_EVENT_REASON_CODE_ALLOCATION_ENDED,
 				Now:           now,
 			}); err != nil {
-				return err
-			}
-			if err := deleteRunSecretReferences(ctx, tx, run.GetID()); err != nil {
 				return err
 			}
 			if err := pgallocation.ScheduleReconcile(ctx, tx, allocationkernel.ScheduleDeleteRequest(run.GetAllocationID(), now), now); err != nil {

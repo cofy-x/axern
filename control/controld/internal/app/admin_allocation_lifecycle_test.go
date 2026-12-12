@@ -10,6 +10,7 @@ import (
 	adminv1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/admin/v1"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
+	secretv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/secret/v1"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
 )
@@ -42,9 +43,20 @@ func TestPostgresAdminFailRunCreateLifecycleRetry(t *testing.T) {
 
 	registerReadyNode(t, app, "node-a", now)
 	env := createDefaultEnvironment(t, app)
+	secret, err := public.CreateSecret(context.Background(), &secretv1.CreateSecretRequest{
+		Namespace: "default", Type: secretv1.SecretType_SECRET_TYPE_OPAQUE,
+		StringData: map[string]string{"token": "test-value"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deleteSecret := &secretv1.DeleteSecretRequest{SecretID: secret.GetSecret().GetID()}
 	runResp, err := public.SubmitRun(context.Background(), &runv1.CreateRunRequest{
 		EnvironmentID: env.GetID(),
-		Config:        &commonv1.ExecutionConfig{Argv: []string{"/bin/sleep", "60"}},
+		Config: &commonv1.ExecutionConfig{
+			Argv:      []string{"/bin/sleep", "60"},
+			SecretEnv: []*commonv1.SecretEnvVar{{Name: "TOKEN", SecretID: secret.GetSecret().GetID(), Key: "token"}},
+		},
 	})
 	if err != nil {
 		t.Fatalf("CreateRun() error = %v", err)
@@ -52,6 +64,10 @@ func TestPostgresAdminFailRunCreateLifecycleRetry(t *testing.T) {
 	allocationID := runResp.GetRun().GetAllocationID()
 	lifecycle.CreateErr = errors.New("node create unavailable")
 	app.reconcileV1()
+
+	if _, err := public.DeleteSecret(context.Background(), deleteSecret); grpcstatus.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("delete Secret during startup retry = %v, want FailedPrecondition", err)
+	}
 
 	failResp, err := admin.FailAllocationLifecycleRetry(context.Background(), &adminv1.FailAllocationLifecycleRetryRequest{
 		AllocationID:   allocationID,
@@ -72,6 +88,9 @@ func TestPostgresAdminFailRunCreateLifecycleRetry(t *testing.T) {
 	}
 	if gotRun.GetRun().GetDiagnosticCode() != commonv1.WorkloadDiagnosticCode_WORKLOAD_DIAGNOSTIC_CODE_RUNTIME_START_ERROR {
 		t.Fatalf("run diagnostic_code after admin fail = %v, want runtime start error", gotRun.GetRun().GetDiagnosticCode())
+	}
+	if _, err := public.DeleteSecret(context.Background(), deleteSecret); err != nil {
+		t.Fatalf("delete Secret after failed startup = %v", err)
 	}
 	req, ok := allocationkernel.ScheduleCreateRetryRequest(allocationID, 1, "late node failure", now)
 	if !ok {
