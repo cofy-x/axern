@@ -11,6 +11,7 @@ import (
 	nodekernel "github.com/cofy-x/axern/control/controld/internal/kernel/node"
 	ctrlobs "github.com/cofy-x/axern/control/controld/internal/observability"
 	controlnodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
+	"github.com/cofy-x/axern/internal/proto/nodereport"
 	"github.com/cofy-x/axern/lib/go/memorybudget"
 	capabilitycontract "github.com/cofy-x/axern/lib/go/nodecapability"
 	sdkobs "github.com/cofy-x/axern/lib/go/observability"
@@ -24,7 +25,6 @@ import (
 )
 
 const (
-	maxAllocationLifecycleStateBatch               = 256
 	allocationLifecycleReportStageValidateRequest  = "validate_request"
 	allocationLifecycleReportStageAuthenticateNode = "authenticate_node"
 	allocationLifecycleReportStagePersistStatus    = "persist_status"
@@ -154,13 +154,13 @@ func validateAllocationLifecycleBatch(observations []*controlnodev1.AllocationLi
 	if len(observations) == 0 {
 		return grpcstatus.Error(codes.InvalidArgument, "at least one allocation lifecycle observation is required")
 	}
-	if len(observations) > maxAllocationLifecycleStateBatch {
-		return grpcstatus.Errorf(codes.InvalidArgument, "allocation lifecycle batch exceeds limit %d", maxAllocationLifecycleStateBatch)
+	if len(observations) > nodereport.MaxBatchSize {
+		return grpcstatus.Errorf(codes.InvalidArgument, "allocation lifecycle batch exceeds limit %d", nodereport.MaxBatchSize)
 	}
 	seen := make(map[string]struct{}, len(observations))
 	for _, observation := range observations {
 		allocationID := strings.TrimSpace(observation.GetAllocationID())
-		if allocationID == "" || !allocationLifecycleStateValid(observation.GetState()) || observation.GetObservedAt() == nil {
+		if allocationID == "" || !nodereport.ValidLifecycleState(observation.GetState()) || observation.GetObservedAt() == nil {
 			return grpcstatus.Error(codes.InvalidArgument, "allocation lifecycle observation requires allocation_id, state, and observed_at")
 		}
 		if err := observation.GetObservedAt().CheckValid(); err != nil || observation.GetObservedAt().AsTime().After(now.Add(time.Minute)) {
@@ -212,8 +212,8 @@ func validateAllocationCapabilityConditionBatch(reports []*controlnodev1.Allocat
 	if len(reports) == 0 {
 		return grpcstatus.Error(codes.InvalidArgument, "at least one allocation capability condition report is required")
 	}
-	if len(reports) > maxAllocationLifecycleStateBatch {
-		return grpcstatus.Errorf(codes.InvalidArgument, "allocation capability condition batch exceeds limit %d", maxAllocationLifecycleStateBatch)
+	if len(reports) > nodereport.MaxBatchSize {
+		return grpcstatus.Errorf(codes.InvalidArgument, "allocation capability condition batch exceeds limit %d", nodereport.MaxBatchSize)
 	}
 	seen := make(map[string]struct{}, len(reports))
 	for _, report := range reports {
@@ -230,17 +230,6 @@ func validateAllocationCapabilityConditionBatch(reports []*controlnodev1.Allocat
 		}
 	}
 	return nil
-}
-
-func allocationLifecycleStateValid(state commonv1.AllocationLifecycleState) bool {
-	switch state {
-	case commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_STARTING,
-		commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_ACTIVE,
-		commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_STOPPED:
-		return true
-	default:
-		return false
-	}
 }
 
 func recordAllocationLifecycleStateReportStage(ctx context.Context, stage string, started time.Time, err error) {

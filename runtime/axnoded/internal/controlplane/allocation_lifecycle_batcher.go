@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
+	"github.com/cofy-x/axern/internal/proto/nodereport"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/observability/metrics"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 	"google.golang.org/protobuf/proto"
@@ -18,7 +19,6 @@ import (
 
 const (
 	allocationLifecycleBatchDelay        = 10 * time.Millisecond
-	allocationLifecycleBatchLimit        = 256
 	allocationLifecycleQueueLimit        = 4096
 	allocationLifecycleRetryInitialDelay = 100 * time.Millisecond
 	allocationLifecycleRetryMaxDelay     = 5 * time.Second
@@ -136,7 +136,7 @@ func (b *allocationLifecycleBatcher) Enqueue(observation *nodev1.AllocationLifec
 		return false, errors.New("allocation lifecycle batcher and observation are required")
 	}
 	allocationID := strings.TrimSpace(observation.GetAllocationID())
-	if allocationID == "" || !allocationLifecycleObservationValid(observation.GetState()) {
+	if allocationID == "" || !nodereport.ValidLifecycleState(observation.GetState()) {
 		metrics.RecordAllocationLifecycleQueueEvent("invalid")
 		return false, errors.New("allocation lifecycle observation is invalid")
 	}
@@ -271,7 +271,7 @@ func (b *allocationLifecycleBatcher) run() {
 }
 
 func (b *allocationLifecycleBatcher) flushOne() (bool, error) {
-	batch := b.drain(allocationLifecycleBatchLimit)
+	batch := b.drain(nodereport.MaxBatchSize)
 	if len(batch) == 0 {
 		return false, nil
 	}
@@ -291,7 +291,7 @@ func (b *allocationLifecycleBatcher) flushOne() (bool, error) {
 
 func (b *allocationLifecycleBatcher) flushOnStop() {
 	for {
-		batch := b.drain(allocationLifecycleBatchLimit)
+		batch := b.drain(nodereport.MaxBatchSize)
 		if len(batch) == 0 {
 			return
 		}
@@ -658,15 +658,4 @@ func conflictingTerminalProof(left, right *nodev1.AllocationLifecycleObservation
 
 func allocationLifecycleStopped(state commonv1.AllocationLifecycleState) bool {
 	return state == commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_STOPPED
-}
-
-func allocationLifecycleObservationValid(state commonv1.AllocationLifecycleState) bool {
-	switch state {
-	case commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_STARTING,
-		commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_ACTIVE,
-		commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_STOPPED:
-		return true
-	default:
-		return false
-	}
 }

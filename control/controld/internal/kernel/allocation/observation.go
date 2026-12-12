@@ -6,6 +6,7 @@ import (
 	"time"
 
 	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
+	"github.com/cofy-x/axern/internal/proto/nodereport"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 )
 
@@ -25,11 +26,7 @@ func AcceptsObservation(currentState commonv1.AllocationLifecycleState, currentN
 	if ValidateObservationBinding(currentNodeID, reportingNodeID) != nil {
 		return false
 	}
-	switch obs.GetState() {
-	case commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_STARTING,
-		commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_ACTIVE,
-		commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_STOPPED:
-	default:
+	if !nodereport.ValidLifecycleState(obs.GetState()) {
 		return false
 	}
 	switch currentState {

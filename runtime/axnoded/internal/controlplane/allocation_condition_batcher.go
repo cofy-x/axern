@@ -8,6 +8,7 @@ import (
 	"time"
 
 	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
+	"github.com/cofy-x/axern/internal/proto/nodereport"
 	capabilitycontract "github.com/cofy-x/axern/lib/go/nodecapability"
 	"google.golang.org/protobuf/proto"
 )
@@ -107,7 +108,7 @@ func (b *allocationConditionBatcher) run() {
 			}
 			retry := time.Duration(0)
 			for {
-				batch := b.drain(allocationLifecycleBatchLimit)
+				batch := b.drain(nodereport.MaxBatchSize)
 				if len(batch) == 0 {
 					break
 				}
@@ -170,7 +171,7 @@ func (b *allocationConditionBatcher) sendBatch(batch []*nodev1.AllocationCapabil
 }
 
 func (b *allocationConditionBatcher) flushOnce() {
-	batch := b.drain(allocationLifecycleBatchLimit)
+	batch := b.drain(nodereport.MaxBatchSize)
 	if len(batch) == 0 {
 		return
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
+	"github.com/cofy-x/axern/internal/proto/nodereport"
 	sdkobs "github.com/cofy-x/axern/lib/go/observability"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/nodeinventory"
 	sandboxobs "github.com/cofy-x/axern/runtime/axnoded/internal/observability"
@@ -298,7 +299,7 @@ func (r *Reporter) ReportAllocationLifecycle(report AllocationLifecycleReport) e
 // live reports and terminal outbox recovery.
 func AllocationLifecycleObservationFromReport(report AllocationLifecycleReport) (*nodev1.AllocationLifecycleObservation, error) {
 	allocationID := strings.TrimSpace(report.AllocationID)
-	if allocationID == "" || !allocationLifecycleObservationValid(report.State) {
+	if allocationID == "" || !nodereport.ValidLifecycleState(report.State) {
 		return nil, fmt.Errorf("allocation lifecycle report identity is invalid")
 	}
 	ready := report.Ready
