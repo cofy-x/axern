@@ -9,7 +9,6 @@ import (
 	resourcekernel "github.com/cofy-x/axern/control/controld/internal/kernel/resource"
 	quotav1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/quota/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
-	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
 const (
@@ -92,12 +91,12 @@ func scanQuotaEvent(row quotaScanner) (*quotav1.NamespaceQuotaEvent, error) {
 	}
 	event.Type = quotaEventType(eventType)
 	event.Reason = quotaEventReason(reason)
-	event.CpuMilliLimit = optionalEventInt64(cpuLimit)
-	event.AvailableCpuMilli = optionalEventInt64(cpuAvailable)
-	event.MemoryBytesLimit = optionalEventInt64(memoryLimit)
-	event.AvailableMemoryBytes = optionalEventInt64(memoryAvailable)
-	event.EphemeralStorageBytesLimit = optionalEventInt64(ephemeralStorageLimit)
-	event.AvailableEphemeralStorageBytes = optionalEventInt64(ephemeralStorageAvailable)
+	event.CpuMilliLimit = optionalInt64(cpuLimit)
+	event.AvailableCpuMilli = optionalInt64(cpuAvailable)
+	event.MemoryBytesLimit = optionalInt64(memoryLimit)
+	event.AvailableMemoryBytes = optionalInt64(memoryAvailable)
+	event.EphemeralStorageBytesLimit = optionalInt64(ephemeralStorageLimit)
+	event.AvailableEphemeralStorageBytes = optionalInt64(ephemeralStorageAvailable)
 	if createdAt.Valid {
 		event.CreatedAt = timestamppb.New(createdAt.Time)
 	}
@@ -126,11 +125,4 @@ func quotaEventReason(value string) quotav1.NamespaceQuotaEventReason {
 	default:
 		return quotav1.NamespaceQuotaEventReason_NAMESPACE_QUOTA_EVENT_REASON_UNSPECIFIED
 	}
-}
-
-func optionalEventInt64(value sql.NullInt64) *wrapperspb.Int64Value {
-	if !value.Valid {
-		return nil
-	}
-	return wrapperspb.Int64(value.Int64)
 }
