@@ -32,6 +32,18 @@ if [ -z "${snapshot_environment}" ]; then
   cat "${snapshot_stderr}" >&2
   exit 1
 fi
+snapshot_run_id="$(sed -n 's/^Run: //p' "${snapshot_stderr}" | head -n 1)"
+configured_registry="$(printenv LOCAL_REGISTRY_CLUSTER_HOST || sed -n 's/^LOCAL_REGISTRY_CLUSTER_HOST=//p' "$(compose_env_file)")"
+snapshot_repository="${configured_registry:-${LOCAL_REGISTRY_CLUSTER_HOST}}/axern/rootfs-snapshots"
+local_smoke_retry_json "${AXERN_SMOKE_CMD[@]}" run get -o json "${snapshot_run_id}" |
+  python3 -c '
+import json, re, sys
+snapshot = json.load(sys.stdin)["run"]["rootfs_snapshot"]
+digest = snapshot["digest"]
+image_ref = snapshot["image_ref"]
+if not re.fullmatch(r"sha256:[a-f0-9]{64}", digest) or image_ref != f"{sys.argv[1]}@{digest}":
+    raise SystemExit(f"expected snapshot {sys.argv[1]}@{digest}, got {image_ref}")
+' "${snapshot_repository}"
 expected_hash="$(tr -d '\r\n' <"${snapshot_stdout}")"
 
 "${AXERN_SMOKE_CMD[@]}" run --request-cpu 100m --request-memory 512MiB --environment "${snapshot_environment}" -- \
