@@ -2,24 +2,62 @@ package tunnelrelay
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"io"
 	"net"
-	"strings"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/cofy-x/axern/sdk/go/clientconfig"
 	tunnelv1 "github.com/cofy-x/axern/sdk/go/gen/axern/tunnel/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
-func TestRunConnectorRejectsUnknownProxyModeBeforeConnecting(t *testing.T) {
-	err := RunConnector(context.Background(), ConnectorConfig{ProxyMode: "tunnel"})
-	if err == nil || !strings.Contains(err.Error(), "proxy mode") {
-		t.Fatalf("RunConnector() error = %v", err)
+func TestDialRelayReloadsGatewayCAOnEachAttempt(t *testing.T) {
+	server := httptest.NewUnstartedServer(nil)
+	server.TLS = &tls.Config{ClientAuth: tls.RequireAnyClientCert, MinVersion: tls.VersionTLS12}
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	defer server.Close()
+
+	dir := t.TempDir()
+	ca := filepath.Join(dir, "ca.pem")
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	if err := os.WriteFile(ca, cert, 0600); err != nil {
+		t.Fatal(err)
+	}
+	key, err := x509.MarshalPKCS8PrivateKey(server.TLS.Certificates[0].PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPath := filepath.Join(dir, "client.key")
+	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	transport := Transport{TLS: clientconfig.TLS{CACert: ca, Cert: ca, Key: keyPath}, NoProxy: true}
+	target := server.Listener.Addr().String()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	conn, err := dialRelay(ctx, target, transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+
+	if err := os.Remove(ca); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dialRelay(ctx, target, transport); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("next relay attempt after removing CA file returned %v", err)
 	}
 }
 
@@ -62,8 +100,7 @@ func TestRunConnectorReconnectsAfterDisconnect(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			err := RunConnector(ctx, ConnectorConfig{
-				SessionID: "session", ClientEdgeTarget: target, RelayInsecure: true,
-				ProxyMode: "direct", PingInterval: time.Hour,
+				SessionID: "session", ClientEdgeTarget: target, Transport: Transport{Insecure: true, NoProxy: true}, PingInterval: time.Hour,
 			})
 			if status.Code(err) != codes.PermissionDenied || relay.calls.Load() != 2 {
 				t.Fatalf("expected a second attempt and its terminal error, got %d attempts and %v", relay.calls.Load(), err)
@@ -101,7 +138,7 @@ func TestRunConnectorCancellationClosesLocalStream(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- RunConnector(ctx, ConnectorConfig{
-			SessionID: "session", ClientEdgeTarget: target, RelayInsecure: true, ProxyMode: "direct",
+			SessionID: "session", ClientEdgeTarget: target, Transport: Transport{Insecure: true, NoProxy: true},
 			LocalTarget: upstream.Addr().String(), PingInterval: time.Hour, MaxStreams: 1,
 		})
 	}()

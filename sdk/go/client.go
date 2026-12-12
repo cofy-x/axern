@@ -2,20 +2,18 @@ package axernsdk
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"fmt"
-	"os"
 	"strings"
 
+	"github.com/cofy-x/axern/sdk/go/clientconfig"
 	environmentv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/environment/v1"
 	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
 	tunnelcontrolv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
 	workspacev1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/workspace/v1"
 	nodesandboxv1 "github.com/cofy-x/axern/sdk/go/gen/axern/node/sandbox/v1"
 	"github.com/cofy-x/axern/sdk/go/internal/grpcclient"
+	"github.com/cofy-x/axern/sdk/go/internal/tunnelrelay"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 )
 
@@ -23,8 +21,7 @@ import (
 type Client struct {
 	conn         *grpc.ClientConn
 	ownsConn     bool
-	dialOptions  []grpc.DialOption
-	relayOptions relayOptions
+	relayOptions tunnelrelay.Transport
 	environments environmentv1.EnvironmentControlClient
 	runs         runv1.RunControlClient
 	workspaces   workspacev1.WorkspaceControlClient
@@ -38,25 +35,16 @@ type ClientOption func(*clientConfig) error
 type clientConfig struct {
 	conn                 *grpc.ClientConn
 	dialOptions          []grpc.DialOption
-	relayOptions         relayOptions
+	relayOptions         tunnelrelay.Transport
 	customDialOptions    bool
 	transportCredentials bool
 }
 
-type relayOptions struct {
-	Insecure   bool
-	TLSCACert  string
-	TLSCert    string
-	TLSKey     string
-	ServerName string
-	ProxyMode  string
-}
-
 const (
 	// ProxyModeEnv uses gRPC's environment proxy configuration.
-	ProxyModeEnv = "env"
+	ProxyModeEnv = clientconfig.ProxyModeEnv
 	// ProxyModeDirect bypasses environment proxies for all SDK connections.
-	ProxyModeDirect = "direct"
+	ProxyModeDirect = clientconfig.ProxyModeDirect
 )
 
 // WithControlConn uses an existing control-plane gRPC connection.
@@ -78,16 +66,16 @@ func WithDialOptions(options ...grpc.DialOption) ClientOption {
 
 // WithProxyMode configures proxy handling for both control-plane and tunnel relay connections.
 func WithProxyMode(mode string) ClientOption {
+	mode = strings.ToLower(strings.TrimSpace(mode))
 	return func(config *clientConfig) error {
-		mode = strings.ToLower(strings.TrimSpace(mode))
 		switch mode {
 		case "", ProxyModeEnv:
-			mode = ProxyModeEnv
+			config.relayOptions.NoProxy = false
 		case ProxyModeDirect:
+			config.relayOptions.NoProxy = true
 		default:
 			return fmt.Errorf("proxy mode must be %q or %q", ProxyModeEnv, ProxyModeDirect)
 		}
-		config.relayOptions.ProxyMode = mode
 		return nil
 	}
 }
@@ -95,34 +83,14 @@ func WithProxyMode(mode string) ClientOption {
 // WithTLS configures mutual TLS for the control-plane connection.
 func WithTLS(caCertPath, certPath, keyPath, serverName string) ClientOption {
 	return func(config *clientConfig) error {
-		tlsConfig := &tls.Config{
-			MinVersion: tls.VersionTLS12,
-			ServerName: serverName,
+		files := clientconfig.TLS{CACert: caCertPath, Cert: certPath, Key: keyPath, ServerName: serverName}
+		creds, err := grpcclient.LoadTLSCredentials(files)
+		if err != nil {
+			return err
 		}
-		if caCertPath != "" {
-			pem, err := os.ReadFile(caCertPath)
-			if err != nil {
-				return err
-			}
-			pool := x509.NewCertPool()
-			if !pool.AppendCertsFromPEM(pem) {
-				return fmt.Errorf("failed to load CA certificate %s", caCertPath)
-			}
-			tlsConfig.RootCAs = pool
-		}
-		if certPath != "" || keyPath != "" {
-			cert, err := tls.LoadX509KeyPair(certPath, keyPath)
-			if err != nil {
-				return err
-			}
-			tlsConfig.Certificates = []tls.Certificate{cert}
-		}
-		config.dialOptions = append(config.dialOptions, grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
+		config.dialOptions = append(config.dialOptions, grpc.WithTransportCredentials(creds))
 		config.transportCredentials = true
-		config.relayOptions.TLSCACert = caCertPath
-		config.relayOptions.TLSCert = certPath
-		config.relayOptions.TLSKey = keyPath
-		config.relayOptions.ServerName = serverName
+		config.relayOptions.TLS = files
 		return nil
 	}
 }
@@ -135,7 +103,7 @@ func NewClient(ctx context.Context, target string, options ...ClientOption) (*Cl
 			return nil, err
 		}
 	}
-	if config.relayOptions.ProxyMode == ProxyModeDirect {
+	if config.relayOptions.NoProxy {
 		config.dialOptions = append(config.dialOptions, grpc.WithNoProxy())
 	}
 	if !config.transportCredentials && !config.customDialOptions {
@@ -155,7 +123,6 @@ func NewClient(ctx context.Context, target string, options ...ClientOption) (*Cl
 	return &Client{
 		conn:         conn,
 		ownsConn:     ownsConn,
-		dialOptions:  append([]grpc.DialOption(nil), config.dialOptions...),
 		relayOptions: config.relayOptions,
 		environments: environmentv1.NewEnvironmentControlClient(conn),
 		runs:         runv1.NewRunControlClient(conn),

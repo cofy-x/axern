@@ -123,19 +123,13 @@ func (t *SandboxTunnel) connect(ctx, localCtx context.Context, allocationID stri
 
 	connectorErr := make(chan error, 1)
 	var wg sync.WaitGroup
-	relay := t.client.relayOptions
 	wg.Go(func() {
 		err := tunnelConnectorRunner(localCtx, tunnelrelay.ConnectorConfig{
 			SessionID:        sessionID,
 			ClientEdgeTarget: result.Session.GetClientEdgeTarget(),
 			ClientToken:      result.ClientToken,
 			LocalTarget:      options.Upstream,
-			RelayInsecure:    relay.Insecure,
-			RelayTLSCACert:   relay.TLSCACert,
-			RelayTLSCert:     relay.TLSCert,
-			RelayTLSKey:      relay.TLSKey,
-			RelayServerName:  relay.ServerName,
-			ProxyMode:        relay.ProxyMode,
+			Transport:        t.client.relayOptions,
 			PingInterval:     defaultDuration(options.Connector.PingInterval, defaultTunnelPingInterval),
 			DialTimeout:      defaultDuration(options.Connector.DialTimeout, defaultTunnelDialTimeout),
 			MaxStreams:       defaultInt(options.Connector.MaxStreams, defaultTunnelMaxStreams),

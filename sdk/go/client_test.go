@@ -20,8 +20,8 @@ func TestWithProxyModeUsesLastOption(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if config.relayOptions.ProxyMode != ProxyModeEnv {
-		t.Fatalf("proxy mode = %q, want %q", config.relayOptions.ProxyMode, ProxyModeEnv)
+	if config.relayOptions.NoProxy {
+		t.Fatal("final environment proxy option did not clear direct mode")
 	}
 	if len(config.dialOptions) != 0 {
 		t.Fatalf("proxy options were applied before final resolution: %d", len(config.dialOptions))
