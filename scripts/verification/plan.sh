@@ -81,7 +81,7 @@ else
 fi
 
 docs=false docs_site=false proto=false root_go=false axnoded=false egressd=false bpfnet=false
-typescript=false python=false broad=false network_policy_linux=false
+sdk_fixtures=false typescript=false python=false broad=false network_policy_linux=false
 release_contract=false agent_images=false native_release_only=true
 
 for path in "${paths[@]}"; do
@@ -115,6 +115,7 @@ for path in "${paths[@]}"; do
       ;;
   esac
   native_release_only=false
+  case "${path}" in sdk/contracts/*) sdk_fixtures=true; typescript=true; python=true ;; esac
   case "${path}" in .x/*|docs/*) docs=true ;; esac
   case "${path}" in apps/docs/*) docs=true; docs_site=true ;; esac
   case "${path}" in sdk/proto/*|scripts/proto-generate.sh|scripts/proto-generated-check.sh) proto=true; root_go=true; axnoded=true ;; esac
@@ -166,6 +167,7 @@ else
   elif [[ "${axnoded}" == true || "${egressd}" == true || "${bpfnet}" == true ]]; then
     add_group go-modules
   fi
+  if [[ "${sdk_fixtures}" == true && "${root_go}" == false ]]; then add_group sdk-go; fi
   [[ "${axnoded}" == "true" ]] && add_group axnoded
   [[ "${egressd}" == "true" ]] && add_group egressd
   [[ "${bpfnet}" == "true" ]] && add_group bpfnet
@@ -200,6 +202,7 @@ for group in "${fast_groups[@]}"; do
     agent-images) run make agent-images-check ;;
     docs-site) run make docs-check ;;
     proto) run make -C sdk/proto lint; run make proto-generated-check ;;
+    sdk-go) run make sdk-go-test ;;
     go-modules) run make go-check-module-graph ;;
     go) run make go-check-architecture; run make test-go; run make lint-go ;;
     axnoded)

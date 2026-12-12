@@ -27,6 +27,8 @@ assert_plan agent-tests images/agents/test_images.py agent-images false
 assert_plan agent-docs images/agents/README.md docs,agent-images false
 assert_plan agent-make mk/agent-images.mk agent-images false
 assert_plan python-sdk sdk/python/src/axern_sdk/client.py python false
+assert_plan sdk-fixtures sdk/contracts/v1/resources.json sdk-go,typescript,python false
+assert_plan sdk-fixtures-with-go $'sdk/contracts/v1/resources.json\nsdk/go/resources.go' go,typescript,python false
 assert_plan unknown-image images/unknown/build.py verify-fast-all true
 assert_plan classifier scripts/verification/plan.sh verify-fast-all,release-contract true true
 assert_plan classifier-test scripts/verification/plan-test.sh verify-fast-all,release-contract true true

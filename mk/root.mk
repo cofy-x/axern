@@ -226,11 +226,12 @@ imagemgr-test: ## Check the standalone Linux dependency lock and run imagemgr te
 lint-go: ## Ensure root Go files are formatted
 	test -z "$$(find $(ROOT_GO_FORMAT_DIRS) -name '*.go' -print | xargs gofmt -l)" || (echo "gofmt reported unformatted files" && exit 1)
 
+# Tagged SDK tests read shared fixtures outside the module, beyond the Go test cache.
 sdk-go-test: ## Test the standalone Go SDK module with its own dependency lock
-	GOWORK=off $(GO) -C sdk/go test -mod=readonly -tags=axern_contract ./...
+	GOWORK=off $(GO) -C sdk/go test -count=1 -mod=readonly -tags=axern_contract ./...
 
 sdk-go-verify: sdk-go-test ## Run standalone Go SDK tests, race smoke, vet, and formatting checks
-	GOWORK=off $(GO) -C sdk/go test -mod=readonly -race -tags=axern_contract .
+	GOWORK=off $(GO) -C sdk/go test -count=1 -mod=readonly -race -tags=axern_contract .
 	GOWORK=off $(GO) -C sdk/go vet -mod=readonly ./...
 	test -z "$$(find sdk/go -name '*.go' -print | xargs gofmt -l)" || (echo "gofmt reported unformatted Go SDK files" && exit 1)
 
