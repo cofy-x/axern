@@ -1,16 +1,12 @@
 # controld Postgres Schema Design
 
-Postgres is the authoritative store for `controld`. The canonical schema is defined by `internal/postgres/migrations/*.sql`; application startup validates the applied versions but never mutates the schema.
+Postgres is the authoritative store for `controld`. The [SQL migrations](../internal/postgres/migrations) define the schema.
 
 ## Migration Layout
 
-The rebuild-only schema has one canonical baseline:
+The migrator embeds the SQL files and applies pending migrations in version order under a Postgres advisory lock. The transaction records each version, name, checksum, and application time in `schema_migrations`. At startup, `controld` checks that the applied versions and checksums match the complete embedded history.
 
-| Migration | Ownership |
-| --- | --- |
-| `000001_initial.sql` | Principals, nodes, namespaces, environments, secrets, Runs, Allocations, allocation access grants, tunnels, lifecycle delivery, and audit state |
-
-Each migration declares the final shape of its domain. Migrations run in one direction under a Postgres advisory lock and are recorded in `schema_migrations` with version, name, checksum, and application time. A development database can be rebuilt from the current schema. An experimental native archive transition accepts explicit source revisions and requires their applied migrations to match the start of the target's history exactly. Preserve the checksums of migrations from qualified sources and apply later migrations through the [cold archive procedure](../../../deploy/standalone/INSTALL.md#qualify-an-experimental-archive-transition).
+An experimental native archive transition requires an explicitly supported source revision whose applied migrations match the beginning of the target history. Preserve the checksums of those migrations and apply later migrations through the [cold archive procedure](../../../deploy/standalone/INSTALL.md#qualify-an-experimental-archive-transition).
 
 ```mermaid
 sequenceDiagram
@@ -25,8 +21,6 @@ sequenceDiagram
   Control->>DB: require the complete schema
   Control->>DB: periodically prune eligible history under retention advisory lock
 ```
-
-An edited checksum, a missing version, or a database ahead of the binary is a startup error. Rebuild the database whenever a baseline checksum changes.
 
 ## Core Control-Plane Model
 
