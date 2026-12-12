@@ -22,6 +22,7 @@ from axern_sdk._internal.read_stream import ReadStreamRetry
 from axern_sdk._internal.resources import ResourceQuantity
 from axern_sdk._internal.sealed_output import SealedOutputWriter, sealed_output_from_proto
 from axern_sdk._internal.specs import environment_spec, execution_projections, run_request
+from axern_sdk._internal.workspace import create_workspace_request, workspace_is_ready
 from axern_sdk.context import DEFAULT_ENDPOINT, _context_channel_options, _env_connection, load_context
 from axern_sdk.errors import SandboxLifecycleError, SandboxTimeoutError
 from axern_sdk.network_policy import NetworkPolicy
@@ -219,27 +220,16 @@ class AxernClient:
         timeout: float | None = 30.0,
     ) -> workspace_pb2.Workspace:
         """Request retained capacity. Provisioning is asynchronous and never retried here."""
-        if not node_id or any(
-            type(value) is not int or value <= 0 or value >= 2**63
-            for value in (capacity_bytes, inode_limit)
-        ):
-            raise ValueError(
-                "node_id and positive int64 capacity_bytes/inode_limit are required"
-            )
-        if capacity_bytes % 512:
-            raise ValueError("capacity_bytes must be 512-byte aligned")
+        request = create_workspace_request(
+            node_id=node_id,
+            capacity_bytes=capacity_bytes,
+            inode_limit=inode_limit,
+            namespace=namespace,
+            labels=labels,
+        )
         response = _control_rpc(
             "create workspace",
-            lambda: self.workspaces.CreateWorkspace(
-                workspace_pb2.CreateWorkspaceRequest(
-                    namespace=namespace,
-                    node_id=node_id,
-                    capacity_bytes=capacity_bytes,
-                    inode_limit=inode_limit,
-                    labels=dict(labels or {}),
-                ),
-                timeout=timeout,
-            ),
+            lambda: self.workspaces.CreateWorkspace(request, timeout=timeout),
         )
         return response.workspace
 
@@ -302,15 +292,8 @@ class AxernClient:
                     "workspace provisioning timed out", operation="wait workspace"
                 )
             workspace = self.get_workspace(workspace_id, timeout=min(remaining, 30.0))
-            if workspace.id != workspace_id:
-                raise SandboxLifecycleError("workspace readiness returned a different identity")
-            if workspace.status == workspace_pb2.WORKSPACE_STATUS_READY:
-                if not workspace.attached_allocation_id:
-                    return workspace
-            elif workspace.status != workspace_pb2.WORKSPACE_STATUS_PROVISIONING:
-                raise SandboxLifecycleError(
-                    f"workspace {workspace_id} is unavailable: {workspace.message}"
-                )
+            if workspace_is_ready(workspace_id, workspace):
+                return workspace
             time.sleep(min(0.2, remaining))
 
     def create_run(
