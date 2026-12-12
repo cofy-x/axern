@@ -407,17 +407,6 @@ func (d *linuxDataplane) bumpKernelStat(index uint32) error {
 	return d.objects.StatsMap.Update(index, current, ebpf.UpdateAny)
 }
 
-func serviceProtocolNumber(protocol string) (uint8, bool) {
-	switch strings.ToLower(strings.TrimSpace(protocol)) {
-	case "tcp":
-		return unix.IPPROTO_TCP, true
-	case "udp":
-		return unix.IPPROTO_UDP, true
-	default:
-		return 0, false
-	}
-}
-
 func syncPinnedMap[K comparable, V comparable](m *ebpf.Map, current map[K]V) error {
 	seen := make(map[K]struct{})
 	iterator := m.Iterate()
@@ -463,14 +452,6 @@ func clearPinnedMap[K comparable, V any](m *ebpf.Map) error {
 		}
 	}
 	return iterator.Err()
-}
-
-func ipv4ToUint32(ip string) uint32 {
-	parsed := net.ParseIP(ip).To4()
-	if parsed == nil {
-		return 0
-	}
-	return binary.BigEndian.Uint32(parsed)
 }
 
 func boolToUint32(value bool) uint32 {
