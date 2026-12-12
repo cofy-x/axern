@@ -47,7 +47,7 @@ cd "${ROOT_DIR}"
 paths=()
 if [[ -n "${paths_file}" ]]; then
   [[ -f "${paths_file}" ]] || { echo "paths file not found: ${paths_file}" >&2; exit 1; }
-  while IFS= read -r path; do [[ -n "${path}" ]] && paths+=("${path}"); done <"${paths_file}"
+  while IFS= read -r path || [[ -n "${path}" ]]; do [[ -n "${path}" ]] && paths+=("${path}"); done <"${paths_file}"
 else
   git rev-parse --verify "${base_ref}^{commit}" >/dev/null
   git rev-parse --verify "${head_ref}^{commit}" >/dev/null
@@ -67,17 +67,30 @@ else
     printf 'Remove repository-local work/ files from the proposed commit history:\n%s\n' "${work_history}" >&2
     exit 1
   fi
-  while IFS= read -r path; do [[ -n "${path}" ]] && paths+=("${path}"); done < <(
-    {
-      # Keep both names of a move as a deletion and an addition.
-      git diff --no-renames --name-only --diff-filter=ACDMR "${base_ref}...${head_ref}"
-      if [[ "${head_ref}" == "HEAD" ]]; then
-        git diff --no-renames --name-only --diff-filter=ACDMR
-        git diff --cached --no-renames --name-only --diff-filter=ACDMR
-        git ls-files --others --exclude-standard
-      fi
-    } | LC_ALL=C sort -u
-  )
+  # Process substitution hides a failed Git comparison from the calling shell.
+  # Write the complete, NUL-delimited set before classifying any path.
+  change_list=$(mktemp)
+  trap 'rm -f -- "${change_list}"' EXIT
+  python3 - "${base_ref}" "${head_ref}" >"${change_list}" <<'PY'
+import subprocess
+import sys
+
+base, head = sys.argv[1:]
+diff = ["git", "diff", "--no-renames", "--name-only", "-z"]
+commands = [[*diff, f"{base}...{head}"]]
+if head == "HEAD":
+    commands.extend([diff, [*diff, "--cached"], ["git", "ls-files", "--others", "--exclude-standard", "-z"]])
+
+paths = set()
+for command in commands:
+    data = subprocess.run(command, stdout=subprocess.PIPE)
+    if data.returncode:
+        sys.exit(data.returncode)
+    paths.update(data.stdout.split(b"\0"))
+for path in sorted(paths - {b""}):
+    sys.stdout.buffer.write(path + b"\0")
+PY
+  while LC_ALL=C IFS= read -r -d '' path; do paths+=("${path}"); done <"${change_list}"
 fi
 
 docs=false docs_site=false proto=false root_go=false axnoded=false egressd=false bpfnet=false

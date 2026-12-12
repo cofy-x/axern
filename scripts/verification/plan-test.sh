@@ -60,6 +60,10 @@ assert_plan native-mixed-sdk $'.github/workflows/native-provenance.yml\nsdk/pyth
 assert_plan native-mixed-agent $'.github/workflows/native-provenance.yml\nimages/agents/Dockerfile' verify-fast-all,release-contract true true
 assert_plan native-general-script scripts/release/build-native-archive.sh verify-fast-all,release-contract true true
 
+printf '%s' 'sdk/contracts/v1/resources.json' >"${work_dir}/last.path"
+"${PLAN}" --paths-file "${work_dir}/last.path" --plan >"${work_dir}/last.out"
+grep -Fxq 'verification.fast=sdk-go,typescript,python' "${work_dir}/last.out"
+
 # A deleted file no longer exists for the classifier to inspect. Exercise real
 # Git history, index and working-tree diffs separately, without a paths fixture
 # or resetting any checkout. Planner output stays outside each temporary repo.
@@ -145,6 +149,33 @@ for state in unstaged staged committed; do
   grep -Fx 'verification.network_policy_linux=true' "${output}" >/dev/null
   grep -Fx 'verification.release_contract=true' "${output}" >/dev/null
 done
+
+# Preserve the owning directory when a Git path needs quoting, and classify
+# type changes (for example replacing a tracked source file with a symlink).
+fixture="${work_dir}/deletion-unstaged"
+source_path=$'runtime/axnoded/internal/network/line\nbreak-\302'
+printf 'package network\n' >"${fixture}/${source_path}"
+git -C "${fixture}" add -- "${source_path}"
+git -C "${fixture}" commit --quiet -am 'record path with newline'
+base=$(git -C "${fixture}" rev-parse HEAD)
+rm "${fixture}/${source_path}"
+ln -s target.go "${fixture}/${source_path}"
+bash "${fixture}/scripts/verification/plan.sh" --base "${base}" --plan >"${work_dir}/type.out"
+grep -Fxq 'verification.paths=1' "${work_dir}/type.out"
+grep -Fxq 'verification.fast=go-modules,axnoded' "${work_dir}/type.out"
+grep -Fxq 'verification.network_policy_linux=true' "${work_dir}/type.out"
+
+# Valid refs can have no merge base (including an incomplete shallow fetch).
+# Losing the comparison must stop before declaring any verification scope.
+other=$(git -C "${fixture}" -c commit.gpgsign=false commit-tree 'HEAD^{tree}' -m 'independent history')
+if bash "${fixture}/scripts/verification/plan.sh" --base "${other}" --plan >"${work_dir}/no-base.out" 2>&1; then
+  echo 'planner accepted unrelated histories as a change set' >&2
+  exit 1
+fi
+if grep -q '^verification.fast=' "${work_dir}/no-base.out"; then
+  echo 'planner emitted a scope for a failed comparison' >&2
+  exit 1
+fi
 
 # Execute the actual group selection with an inert make function. This catches
 # a planner which prints the right scope but runs SDK or Docker checks anyway.
