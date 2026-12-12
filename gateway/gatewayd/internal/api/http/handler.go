@@ -26,6 +26,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusOK
 		}
 		logRecord.Status = status
+		if status >= http.StatusBadRequest {
+			logRecord.ErrorClass = errorClassFromStatus(status)
+		}
 		logRecord.Duration = time.Since(start)
 		observability.LogAccess(logRecord)
 	}()
@@ -35,7 +38,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(r.URL.Path, "/terminal/allocation/") && h.terminal != nil:
 		h.terminal.ServeHTTP(rec, r)
 	default:
-		logRecord.ErrorClass = "not_found"
 		http.NotFound(rec, r)
 	}
 }
