@@ -45,6 +45,13 @@ func newPostgresTestServiceWithConfig(t *testing.T, cfg Config) (*App, *controld
 	return app, lifecycle
 }
 
+func reconcilePendingRuns(t *testing.T, app *App, now time.Time) {
+	t.Helper()
+	if err := app.runReconciler.ReconcilePending(t.Context(), now); err != nil {
+		t.Fatalf("ReconcilePending() error = %v", err)
+	}
+}
+
 func registerReadyNode(t *testing.T, app *App, nodeID string, now time.Time) {
 	t.Helper()
 	reportReadyNodeSnapshot(t, app, nodeID, now, 1)

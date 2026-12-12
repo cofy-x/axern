@@ -63,7 +63,7 @@ func TestPostgresAdminFailRunCreateLifecycleRetry(t *testing.T) {
 	}
 	allocationID := runResp.GetRun().GetAllocationID()
 	lifecycle.CreateErr = errors.New("node create unavailable")
-	app.reconcileV1()
+	reconcilePendingRuns(t, app, now)
 
 	if _, err := public.DeleteSecret(context.Background(), deleteSecret); grpcstatus.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("delete Secret during startup retry = %v, want FailedPrecondition", err)
@@ -108,7 +108,7 @@ func TestPostgresAdminFailRunCreateLifecycleRetry(t *testing.T) {
 	}
 	assertAllocationReleasePending(t, app, allocationID)
 	now = now.Add(time.Second)
-	app.reconcileV1()
+	reconcilePendingRuns(t, app, now)
 	if len(lifecycle.DeleteRequests) != 1 {
 		t.Fatalf("delete requests after admin fail = %d, want 1", len(lifecycle.DeleteRequests))
 	}
@@ -152,7 +152,7 @@ func TestPostgresAdminClearAllocationLifecycleRetryRequiresTerminalCleanup(t *te
 	}
 	allocationID := runResp.GetRun().GetAllocationID()
 	lifecycle.CreateErr = errors.New("node create unavailable")
-	app.reconcileV1()
+	reconcilePendingRuns(t, app, now)
 
 	_, err = admin.ClearAllocationLifecycleRetry(context.Background(), &adminv1.ClearAllocationLifecycleRetryRequest{
 		AllocationID:   allocationID,
