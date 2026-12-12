@@ -1,3 +1,3 @@
-// Package appnode coordinates node-reported allocation lifecycle, inventory
-// reconciliation, execution authority snapshots, and access grant watches.
+// Package appnode coordinates Node enrollment, snapshot reporting, inventory
+// reconciliation, and unavailable Node cleanup.
 package appnode

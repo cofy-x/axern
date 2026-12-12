@@ -24,7 +24,6 @@ import (
 func (a *App) buildAPIs() {
 	now := func() time.Time { return a.now() }
 	selector := placement.NewSelector(a.registry, a.placement, now).WithObserver(placementMetricsObserver{})
-	allocations := appnode.NewAuthoritative(a.runStore)
 	health := nodeHealthSource{store: a.adminPG, heartbeatWindow: a.heartbeatFreshnessWindow, summaryWindow: a.summaryFreshnessWindow}
 	a.adminAPI = apiadminv1.New(apiadminv1.Dependencies{
 		Now:                        now,
@@ -51,15 +50,14 @@ func (a *App) buildAPIs() {
 	a.nodeAPI = apinodev1.New(apinodev1.Dependencies{
 		Now:         now,
 		NodeStore:   a.nodeStore,
-		Registry:    a.registry,
-		Reporter:    appnode.NewReporter(a.nodeStore, a.registry, allocations, now),
-		Allocations: allocations,
+		Reporter:    appnode.NewReporter(a.nodeStore, a.registry, a.runStore, now),
+		Allocations: a.runStore,
 		Tunnels:     a.tunnelPG,
 	})
 	a.nodeReconciler = appnode.NewAvailabilityReconciler(appnode.AvailabilityReconcilerDeps{
 		Nodes:           a.nodeStore,
 		Lifecycle:       a.registry,
-		Allocations:     allocations,
+		Allocations:     a.runStore,
 		HeartbeatWindow: a.heartbeatFreshnessWindow,
 	})
 	a.relayAPI = apirelayv1.New(apirelayv1.Dependencies{

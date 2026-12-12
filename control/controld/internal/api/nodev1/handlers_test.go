@@ -226,6 +226,14 @@ func TestBatchReportAllocationLifecycleAuthenticatesAndForwardsBatch(t *testing.
 	if allocations.calls != 1 {
 		t.Fatalf("allocation control calls after invalid auth = %d, want 1", allocations.calls)
 	}
+
+	allocations.lifecycleErr = grpcstatus.Error(codes.Aborted, "report transaction failed")
+	response, err := server.BatchReportAllocationLifecycle(context.Background(), &controlnodev1.BatchReportAllocationLifecycleRequest{
+		NodeID: "node-a", Observations: observations,
+	})
+	if err != allocations.lifecycleErr || response != nil {
+		t.Fatalf("failed lifecycle report returned response %v, error %v", response, err)
+	}
 }
 
 func TestMemoryNodeStoreRejectsIdentityBeforeAdmission(t *testing.T) {
@@ -346,6 +354,7 @@ type fakeTunnelControl struct {
 }
 
 type fakeAllocationControl struct {
+	lifecycleErr     error
 	calls            int
 	nodeID           string
 	observations     []*controlnodev1.AllocationLifecycleObservation
@@ -354,21 +363,17 @@ type fakeAllocationControl struct {
 	conditionReports []*controlnodev1.AllocationCapabilityConditionReport
 }
 
-func (f *fakeAllocationControl) BatchReportAllocationLifecycle(_ context.Context, nodeID string, observations []*controlnodev1.AllocationLifecycleObservation, _ time.Time) ([]string, error) {
+func (f *fakeAllocationControl) BatchReportAllocationLifecycle(_ context.Context, nodeID string, observations []*controlnodev1.AllocationLifecycleObservation, _ time.Time) error {
 	f.calls++
 	f.nodeID = nodeID
 	f.observations = append([]*controlnodev1.AllocationLifecycleObservation(nil), observations...)
-	return nil, nil
+	return f.lifecycleErr
 }
 
 func (f *fakeAllocationControl) BatchReportAllocationCapabilityConditions(_ context.Context, nodeID string, reports []*controlnodev1.AllocationCapabilityConditionReport, _ time.Time) error {
 	f.conditionCalls++
 	f.conditionNodeID = nodeID
 	f.conditionReports = append([]*controlnodev1.AllocationCapabilityConditionReport(nil), reports...)
-	return nil
-}
-
-func (f *fakeAllocationControl) ReconcileNodeInventory(context.Context, allocationkernel.NodeInventorySnapshot, time.Time) error {
 	return nil
 }
 

@@ -140,8 +140,7 @@ func (s *Server) BatchReportAllocationLifecycle(ctx context.Context, req *contro
 	}
 	recordAllocationLifecycleStateReportStage(ctx, allocationLifecycleReportStageAuthenticateNode, stageStarted, nil)
 	stageStarted = time.Now()
-	_, err := s.deps.Allocations.BatchReportAllocationLifecycle(ctx, nodeID, observations, s.deps.Now())
-	if err != nil {
+	if err := s.deps.Allocations.BatchReportAllocationLifecycle(ctx, nodeID, observations, s.deps.Now()); err != nil {
 		op.SetErrorStatus("report allocation lifecycle batch")
 		opErr = err
 		recordAllocationLifecycleStateReportStage(ctx, allocationLifecycleReportStagePersistStatus, stageStarted, err)

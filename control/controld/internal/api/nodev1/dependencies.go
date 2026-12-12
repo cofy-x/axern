@@ -5,19 +5,13 @@ import (
 	"time"
 
 	accessgrantkernel "github.com/cofy-x/axern/control/controld/internal/kernel/accessgrant"
-	allocationkernel "github.com/cofy-x/axern/control/controld/internal/kernel/allocation"
 	nodekernel "github.com/cofy-x/axern/control/controld/internal/kernel/node"
 	tunnelkernel "github.com/cofy-x/axern/control/controld/internal/kernel/tunnel"
 	controlnodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
 )
 
 type NodeStore interface {
-	Report(ctx context.Context, params nodekernel.ReportParams) (*nodekernel.Record, error)
 	RequireActive(ctx context.Context, nodeID string) error
-}
-
-type NodeRegistry interface {
-	Report(nodeID, nodeTarget string, summary *controlnodev1.NodeSummary, now time.Time)
 }
 
 type NodeReporter interface {
@@ -25,9 +19,8 @@ type NodeReporter interface {
 }
 
 type AllocationControl interface {
-	BatchReportAllocationLifecycle(ctx context.Context, nodeID string, observations []*controlnodev1.AllocationLifecycleObservation, now time.Time) ([]string, error)
+	BatchReportAllocationLifecycle(ctx context.Context, nodeID string, observations []*controlnodev1.AllocationLifecycleObservation, now time.Time) error
 	BatchReportAllocationCapabilityConditions(ctx context.Context, nodeID string, reports []*controlnodev1.AllocationCapabilityConditionReport, now time.Time) error
-	ReconcileNodeInventory(ctx context.Context, snapshot allocationkernel.NodeInventorySnapshot, now time.Time) error
 	WatchAllocationAccessGrants(ctx context.Context, nodeID string, afterRevision int64, now time.Time) ([]*accessgrantkernel.Record, int64, error)
 }
 
@@ -36,7 +29,6 @@ type TunnelControl interface{ tunnelkernel.NodeControl }
 type Dependencies struct {
 	Now         func() time.Time
 	NodeStore   NodeStore
-	Registry    NodeRegistry
 	Reporter    NodeReporter
 	Allocations AllocationControl
 	Tunnels     TunnelControl

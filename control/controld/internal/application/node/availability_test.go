@@ -6,10 +6,7 @@ import (
 	"testing"
 	"time"
 
-	accessgrantkernel "github.com/cofy-x/axern/control/controld/internal/kernel/accessgrant"
-	allocationkernel "github.com/cofy-x/axern/control/controld/internal/kernel/allocation"
 	nodekernel "github.com/cofy-x/axern/control/controld/internal/kernel/node"
-	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
 )
 
 func TestAvailabilityReconcilerFailsOnlyStaleHeartbeatNodes(t *testing.T) {
@@ -86,24 +83,9 @@ func (f *fakeAvailabilityNodeStore) Load(context.Context) ([]*nodekernel.Record,
 	return f.records, nil
 }
 
-func (f *fakeAvailabilityNodeStore) Report(context.Context, nodekernel.ReportParams) (*nodekernel.Record, error) {
-	panic("unexpected Report call")
-}
-
-func (f *fakeAvailabilityNodeStore) RequireActive(context.Context, string) error {
-	panic("unexpected Authenticate call")
-}
-
 type fakeAvailabilityAllocations struct {
 	unavailableNodeIDs []string
 	errByNodeID        map[string]error
-	executionIDs       []string
-	executionListCalls int
-	inventoryCalls     int
-}
-
-func (f *fakeAvailabilityAllocations) BatchReportAllocationCapabilityConditions(context.Context, string, []*nodev1.AllocationCapabilityConditionReport, time.Time) error {
-	panic("unexpected BatchReportAllocationCapabilityConditions call")
 }
 
 type fakeLifecycleRegistry struct {
@@ -126,24 +108,6 @@ func (f *fakeAvailabilityAllocations) ReconcileNodeUnavailable(_ context.Context
 		return f.errByNodeID[nodeID]
 	}
 	return nil
-}
-
-func (f *fakeAvailabilityAllocations) BatchReportAllocationLifecycle(context.Context, string, []*nodev1.AllocationLifecycleObservation, time.Time) ([]string, error) {
-	panic("unexpected BatchReportAllocationLifecycle call")
-}
-
-func (f *fakeAvailabilityAllocations) ReconcileNodeInventory(context.Context, allocationkernel.NodeInventorySnapshot, time.Time) error {
-	f.inventoryCalls++
-	return nil
-}
-
-func (f *fakeAvailabilityAllocations) WatchAllocationAccessGrants(context.Context, string, int64, time.Time) ([]*accessgrantkernel.Record, int64, error) {
-	panic("unexpected WatchAllocationAccessGrants call")
-}
-
-func (f *fakeAvailabilityAllocations) ListNodeExecutionAllocationIDs(context.Context, string) ([]string, error) {
-	f.executionListCalls++
-	return append([]string(nil), f.executionIDs...), nil
 }
 
 func TestAvailabilityReconcilesRevokedNodeWithFreshHeartbeat(t *testing.T) {
