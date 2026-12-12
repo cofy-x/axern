@@ -6,6 +6,7 @@ import contextlib
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import hashlib
 import struct
@@ -615,6 +616,36 @@ class InstallerTest(unittest.TestCase):
                 installer.verify_workspace_filesystem(settings, 'xfs', True)
             installer.verify_workspace_filesystem(settings, 'xfs', False)
             self.assertEqual(facts.call_count, 1, 'existing retained data must not require the whole budget free again')
+
+    def test_native_listeners_match_preflight_and_client_targets(self):
+        units = installer.service_units(pathlib.Path('/opt/axern/releases/test'), SETTINGS)
+
+        def arguments(service):
+            lines = units[installer.unit_name(service)].splitlines()
+            return shlex.split(next(line.removeprefix('ExecStart=') for line in lines if line.startswith('ExecStart=')))
+
+        def flag(args, name):
+            return args[args.index(name) + 1]
+
+        control = arguments('controld')
+        tunnel = arguments('tunneld')
+        node = arguments('axnoded')
+        gateway = arguments('gatewayd')
+        listeners = [
+            flag(control, '-grpc-address'), flag(control, '-http-address'), flag(control, '-enrollment-address'),
+            flag(tunnel, '-listen'), flag(node, '-grpc-address'), flag(node, '-http-address'),
+            flag(gateway, '-control-edge-address'), flag(gateway, '-http-address'), installer.Port.POSTGRES.address,
+        ]
+        self.assertCountEqual(listeners, [port.address for port in installer.Port])
+        self.assertEqual(flag(tunnel, '-control-target'), flag(control, '-grpc-address'))
+        self.assertEqual(flag(gateway, '-control-target'), flag(control, '-grpc-address'))
+        self.assertEqual(flag(gateway, '-tunnel-relay-target'), flag(tunnel, '-listen'))
+        with mock.patch.dict(os.environ, clear=True):
+            self.assertEqual(installer.readiness_environment()['AXERN_ENDPOINT'], flag(gateway, '-control-edge-address'))
+        plugin = tomllib.loads(installer.node_config(SETTINGS))['plugin']
+        self.assertEqual(plugin['control_plane_target'], flag(control, '-grpc-address'))
+        self.assertEqual(plugin['control_plane_enrollment_target'], flag(control, '-enrollment-address'))
+        self.assertEqual(plugin['control_plane_node_target'], flag(node, '-grpc-address'))
 
     def test_unit_privileges_and_data_guard(self):
         units = installer.service_units(pathlib.Path('/opt/axern/releases/test'), SETTINGS)
