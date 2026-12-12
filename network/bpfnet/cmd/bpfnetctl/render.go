@@ -107,8 +107,8 @@ func writeObjects(w io.Writer, objects []inspect.ObjectInfo) error {
 			"%-8s %-28s %-7s %-8s %-14s %-8d %-8d %-8d %-7d %s\n",
 			obj.Kind,
 			obj.Name,
-			boolShort(obj.Present),
-			boolShort(obj.Openable),
+			boolWord(obj.Present),
+			boolWord(obj.Openable),
 			emptyDash(obj.Type),
 			obj.KeySize,
 			obj.ValueSize,
@@ -136,13 +136,6 @@ func writeDump(w io.Writer, dump inspect.Dump) error {
 }
 
 func boolWord(value bool) string {
-	if value {
-		return "yes"
-	}
-	return "no"
-}
-
-func boolShort(value bool) string {
 	if value {
 		return "yes"
 	}
