@@ -5,6 +5,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/cofy-x/axern/internal/proto/mounttarget"
 	runtime "github.com/cofy-x/axern/runtime/axnoded/internal/apipb/v1"
 )
 
@@ -27,34 +28,20 @@ func MaterializeResolvedSecretFiles(rootDir string, request *runtime.StartReques
 		if rawTarget == "" || target == "/" || !strings.HasPrefix(target, "/") || hasParentPathElement(rawTarget) {
 			return nil, nil, fmt.Errorf("resolved secret file path %q must be an absolute container path below /", rawTarget)
 		}
-		if protectedSecretFileTarget(target) {
+		if mounttarget.ProtectedForSecretFile(target) {
 			return nil, nil, fmt.Errorf("resolved secret file path %q overlaps a protected runtime path", target)
 		}
 		if item.GetMode() > 0o777 || item.GetMode()&0o222 != 0 {
 			return nil, nil, fmt.Errorf("resolved secret file %q mode must be read-only permissions within 0777", target)
 		}
 		for existing := range seenTargets {
-			if target == existing || strings.HasPrefix(target, existing+"/") || strings.HasPrefix(existing, target+"/") {
+			if mounttarget.Overlaps(target, existing) {
 				return nil, nil, fmt.Errorf("resolved secret file path %q overlaps path %q", target, existing)
 			}
 		}
 		seenTargets[target] = struct{}{}
 	}
 	return materializeSecretStorage(rootDir, request)
-}
-
-func protectedSecretFileTarget(target string) bool {
-	for _, protected := range []string{"/bin", "/boot", "/dev", "/lib", "/lib64", "/proc", "/sbin", "/sys", "/usr", "/run/axern", "/var/run/axern"} {
-		if target == protected || strings.HasPrefix(target, protected+"/") || strings.HasPrefix(protected, target+"/") {
-			return true
-		}
-	}
-	for _, protected := range []string{"/etc/group", "/etc/gshadow", "/etc/hostname", "/etc/hosts", "/etc/ld.so.preload", "/etc/passwd", "/etc/resolv.conf", "/etc/shadow"} {
-		if target == protected || strings.HasPrefix(target, protected+"/") || strings.HasPrefix(protected, target+"/") {
-			return true
-		}
-	}
-	return false
 }
 
 // CleanupResolvedSecretFiles removes the allocation-owned host files backing
