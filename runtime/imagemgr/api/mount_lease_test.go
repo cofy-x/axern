@@ -2,10 +2,12 @@ package api
 
 import (
 	"context"
-	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/cofy-x/axern/runtime/imagemgr/internal/mountstore"
+	"github.com/cofy-x/axern/runtime/imagemgr/oci"
 )
 
 func TestValidateOwnerRequiresReconcileScope(t *testing.T) {
@@ -33,7 +35,9 @@ func TestReleaseScanCannotDeleteRetainedLease(t *testing.T) {
 	if err := worker.mountStore.RetainLease("lease", "axnoded"); err != nil {
 		t.Fatal(err)
 	}
-	worker.retryReleasingMount(t.Context(), candidates[0])
+	if err := worker.releaseLease(t.Context(), candidates[0], true); err != nil {
+		t.Fatal(err)
+	}
 	lease, err := worker.mountStore.GetLease("lease")
 	if err != nil || lease == nil || lease.Releasing {
 		t.Fatalf("retained lease=%v err=%v", lease, err)
@@ -77,50 +81,47 @@ func TestReleaseRetryPreservesUnknownFormatWithoutMutation(t *testing.T) {
 	}
 }
 
-func TestReleaseLeaseOnlyUnmountsFinalConsumer(t *testing.T) {
+func TestFinalUnmountFailureIsRetriedByReconciliation(t *testing.T) {
 	worker := mustNewHttpWorker(t)
+	root := t.TempDir()
+	manager, err := oci.NewManager(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker.ociMgr = manager
 	record := &mountstore.Record{CacheKey: "image:a", ImageURL: "image:a", MountType: string(MountTypeOCI), MountPoint: "/mnt/a"}
-	if _, err := worker.mountStore.Acquire(record, "lease-1", "test"); err != nil {
+	for _, id := range []string{"lease-1", "lease-2"} {
+		if _, err := worker.mountStore.Acquire(record, id, "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Suspend the backing OCI store. A non-final release can still succeed,
+	// but the last lease must stay until the manager confirms unmount.
+	if err := manager.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := worker.mountStore.Acquire(record, "lease-2", "test"); err != nil {
+	if err := worker.UnmountOCI(t.Context(), &OCIUmountRequest{LeaseID: "lease-1"}); err != nil {
 		t.Fatal(err)
 	}
-	unmounts := 0
-	unmount := func(*mountstore.Record) error { unmounts++; return nil }
-	if err := worker.releaseLease("lease-1", unmount); err != nil {
-		t.Fatal(err)
+	if err := worker.UnmountOCI(t.Context(), &OCIUmountRequest{LeaseID: "lease-2"}); err == nil {
+		t.Fatal("final unmount succeeded with the OCI store closed")
 	}
-	if unmounts != 0 {
-		t.Fatalf("unmounts after non-final release = %d", unmounts)
-	}
-	if err := worker.releaseLease("lease-2", unmount); err != nil {
-		t.Fatal(err)
-	}
-	if unmounts != 1 {
-		t.Fatalf("unmounts after final release = %d, want 1", unmounts)
-	}
-}
-
-func TestReleaseFailureRemainsDurableAndRetryable(t *testing.T) {
-	worker := mustNewHttpWorker(t)
-	record := &mountstore.Record{CacheKey: "image:a", ImageURL: "image:a", MountType: string(MountTypeOCI), MountPoint: "/mnt/a"}
-	if _, err := worker.mountStore.Acquire(record, "lease-1", "test"); err != nil {
-		t.Fatal(err)
-	}
-	wantErr := errors.New("busy")
-	if err := worker.releaseLease("lease-1", func(*mountstore.Record) error { return wantErr }); !errors.Is(err, wantErr) {
-		t.Fatalf("releaseLease() error = %v", err)
-	}
-	lease, err := worker.mountStore.GetLease("lease-1")
-	if err != nil || lease == nil || !lease.Releasing || lease.LastError == "" {
+	lease, err := worker.mountStore.GetLease("lease-2")
+	if err != nil || lease == nil || !lease.Releasing || lease.Attempts != 1 || lease.LastError == "" {
 		t.Fatalf("durable releasing lease = %+v, %v", lease, err)
 	}
-	if err := worker.releaseLease("lease-1", func(*mountstore.Record) error { return nil }); err != nil {
+	manager, err = oci.NewManager(root)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if lease, err := worker.mountStore.GetLease("lease-1"); err != nil || lease != nil {
+	defer manager.Close()
+	worker.ociMgr = manager
+	worker.reconcileReleasingMounts(t.Context())
+	if lease, err := worker.mountStore.GetLease("lease-2"); err != nil || lease != nil {
 		t.Fatalf("lease after retry = %+v, %v", lease, err)
+	}
+	if mount, err := worker.mountStore.GetMount(record.CacheKey); err != nil || mount != nil {
+		t.Fatalf("mount after retry = %+v, %v", mount, err)
 	}
 }
 
@@ -150,6 +151,80 @@ func TestReconcileMountLeasesRemovesOnlyStaleOwnerLeases(t *testing.T) {
 	}
 	if lease, _ := worker.mountStore.GetLease("keep"); lease == nil || lease.Releasing {
 		t.Fatalf("desired lease release intent was not cancelled: %+v", lease)
+	}
+}
+
+func TestReconcileRevalidatesScannedLeaseBindings(t *testing.T) {
+	worker := mustNewHttpWorker(t)
+	acquire := func(id, owner, key string) {
+		t.Helper()
+		record := &mountstore.Record{CacheKey: key, ImageURL: key, MountType: string(MountTypeOCI), MountPoint: "/mnt/" + key}
+		if _, err := worker.mountStore.Acquire(record, id, owner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Lease IDs are scanned in order. Hold the first mount until reconciliation
+	// has loaded the desired and stale candidates from the same snapshot.
+	for _, id := range []string{"a", "desired", "gone", "stale"} {
+		acquire(id, "node", id)
+	}
+	unlock := worker.lockMount("a")
+	type reconcileResult struct {
+		response *ReconcileMountLeasesResponse
+		err      error
+	}
+	done := make(chan reconcileResult, 1)
+	go func() {
+		response, err := worker.ReconcileMountLeases(t.Context(), &ReconcileMountLeasesRequest{Owner: "node", LeaseIDs: []string{"a", "desired", "gone"}})
+		done <- reconcileResult{response, err}
+	}()
+	t.Cleanup(func() {
+		if unlock != nil {
+			unlock()
+			<-done
+		}
+	})
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		worker.mountLocksMu.Lock()
+		waiting := worker.mountLocks["a"].refs == 2
+		worker.mountLocksMu.Unlock()
+		if waiting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("reconciliation did not reach the first mount")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	for _, id := range []string{"desired", "gone", "stale"} {
+		if err := worker.mountStore.ReleaseLease(id, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	acquire("desired", "node", "replacement")
+	if err := worker.mountStore.BeginRelease("desired"); err != nil {
+		t.Fatal(err)
+	}
+	acquire("stale", "different-owner", "stale")
+	acquire("other-consumer", "different-owner", "stale")
+	unlock()
+	unlock = nil
+	result := <-done
+	if result.err == nil || !strings.Contains(result.err.Error(), "retain desired lease desired") || !strings.Contains(result.err.Error(), "release stale lease stale") {
+		t.Fatalf("expected both changed bindings to be reported, got %v", result.err)
+	}
+	// An already absent desired lease still reconciles idempotently.
+	if result.response.Retained != 2 || result.response.Releasing != 1 {
+		t.Fatalf("unexpected reconciliation counts: %+v", result.response)
+	}
+	desired, err := worker.mountStore.GetLease("desired")
+	if err != nil || desired == nil || !desired.Releasing || desired.MountKey != "replacement" {
+		t.Fatalf("desired replacement was changed: %+v, %v", desired, err)
+	}
+	stale, err := worker.mountStore.GetLease("stale")
+	if err != nil || stale == nil || stale.Releasing || stale.Owner != "different-owner" {
+		t.Fatalf("stale replacement was changed: %+v, %v", stale, err)
 	}
 }
 

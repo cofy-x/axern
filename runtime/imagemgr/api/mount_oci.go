@@ -134,7 +134,14 @@ func (w *HttpWorker) UnmountOCI(ctx context.Context, req *OCIUmountRequest) erro
 	if w.ociMgr == nil {
 		return fmt.Errorf("oci manager is not initialized")
 	}
-	return w.releaseLease(req.LeaseID, func(record *mountstore.Record) error { return w.unmountResource(ctx, record) })
+	if err := validateLeaseID(req.LeaseID); err != nil {
+		return err
+	}
+	lease, err := w.mountStore.GetLease(req.LeaseID)
+	if err != nil || lease == nil {
+		return err
+	}
+	return w.releaseLease(ctx, *lease, false)
 }
 
 func (w *HttpWorker) unmountResource(ctx context.Context, record *mountstore.Record) error {
