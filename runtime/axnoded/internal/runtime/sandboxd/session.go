@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"sync"
 	"time"
 
 	apipb "github.com/cofy-x/axern/runtime/axnoded/internal/apipb/v1"
 	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/contract"
-	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/internal/execflow"
 )
 
 const (
@@ -42,7 +42,7 @@ func OpenExecSession(ctx context.Context, request *apipb.ExecSessionOpen, option
 	started, err := client.StartProcess(ctx, ProcessStartRequest{
 		Args:         request.GetCommand(),
 		Cwd:          request.GetCwd(),
-		Env:          processEnvList(execflow.KeyValueMap(request.GetEnvs())),
+		Env:          requestEnvList(request.GetEnvs()),
 		User:         request.GetUser(),
 		OpenStdin:    true,
 		StreamOutput: true,
@@ -57,17 +57,19 @@ func OpenExecSession(ctx context.Context, request *apipb.ExecSessionOpen, option
 }
 
 type Session struct {
-	ctx             context.Context
-	cancel          context.CancelFunc
-	client          SessionClient
-	processID       string
-	base            *execflow.SessionState
-	closeOnce       sync.Once
-	closeErr        error
-	closeStdinOnce  sync.Once
-	closeStdinErr   error
-	streamDone      chan error
-	streamDrainOnce sync.Once
+	ctx            context.Context
+	cancel         context.CancelFunc
+	client         SessionClient
+	processID      string
+	chunks         chan contract.Chunk
+	waitDone       chan struct{}
+	exit           contract.Exit
+	waitErr        error
+	closeOnce      sync.Once
+	closeErr       error
+	closeStdinOnce sync.Once
+	closeStdinErr  error
+	streamDone     chan error
 }
 
 func NewSession(ctx context.Context, client SessionClient, processID string) *Session {
@@ -77,7 +79,8 @@ func NewSession(ctx context.Context, client SessionClient, processID string) *Se
 		cancel:     cancel,
 		client:     client,
 		processID:  processID,
-		base:       execflow.NewSessionState(),
+		chunks:     make(chan contract.Chunk, 8),
+		waitDone:   make(chan struct{}),
 		streamDone: make(chan error, 1),
 	}
 	go session.streamOutput()
@@ -108,11 +111,16 @@ func (s *Session) Signal(signal string) error {
 }
 
 func (s *Session) Recv() (contract.Chunk, error) {
-	return s.base.Recv()
+	chunk, ok := <-s.chunks
+	if !ok {
+		return contract.Chunk{}, io.EOF
+	}
+	return chunk, nil
 }
 
 func (s *Session) Wait() (contract.Exit, error) {
-	return s.base.Wait()
+	<-s.waitDone
+	return s.exit, s.waitErr
 }
 
 func (s *Session) Close() error {
@@ -154,7 +162,16 @@ func (s *Session) waitForCleanup(ctx context.Context) error {
 
 func (s *Session) streamOutput() {
 	err := s.client.StreamProcess(s.ctx, s.processID, func(event ProcessStreamEvent) error {
-		return s.base.EmitContext(s.ctx, contract.Chunk{Stdout: event.Stdout, Stderr: event.Stderr})
+		chunk := contract.Chunk{
+			Stdout: append([]byte(nil), event.Stdout...),
+			Stderr: append([]byte(nil), event.Stderr...),
+		}
+		select {
+		case s.chunks <- chunk:
+			return nil
+		case <-s.ctx.Done():
+			return s.ctx.Err()
+		}
 	})
 	if errors.Is(err, context.Canceled) {
 		err = nil
@@ -170,43 +187,33 @@ func (s *Session) streamOutput() {
 }
 
 func (s *Session) waitProcess() {
+	defer close(s.chunks)
+	defer close(s.waitDone)
 	status, err := s.client.WaitProcess(s.ctx, s.processID)
 	if err != nil {
 		s.cancel()
-		err = errors.Join(err, <-s.streamDone)
-		s.base.FinishWait(contract.Exit{}, err)
-		s.base.FinishOutput()
+		s.waitErr = errors.Join(err, <-s.streamDone)
 		return
 	}
-
 	if err := s.drainStream(); err != nil {
-		s.base.FinishWait(contract.Exit{}, err)
-		s.base.FinishOutput()
+		s.waitErr = err
 		return
 	}
 	exitCode, err := processExitCode(status)
 	if err != nil {
-		s.base.FinishWait(contract.Exit{}, err)
-		s.base.FinishOutput()
+		s.waitErr = err
 		return
 	}
-	s.base.FinishWait(contract.Exit{
-		Timestamp: time.Now(),
-		Status:    exitCode,
-	}, nil)
-	s.base.FinishOutput()
+	s.exit = contract.Exit{Timestamp: time.Now(), Status: exitCode}
 }
 
 func (s *Session) drainStream() error {
-	var streamErr error
-	s.streamDrainOnce.Do(func() {
-		select {
-		case streamErr = <-s.streamDone:
-		case <-time.After(streamDrainTimeout):
-			streamErr = fmt.Errorf("sandboxd process stream did not finish within %s", streamDrainTimeout)
-			s.cancel()
-			<-s.streamDone
-		}
-	})
-	return streamErr
+	select {
+	case err := <-s.streamDone:
+		return err
+	case <-time.After(streamDrainTimeout):
+		s.cancel()
+		<-s.streamDone
+		return fmt.Errorf("sandboxd process stream did not finish within %s", streamDrainTimeout)
+	}
 }
