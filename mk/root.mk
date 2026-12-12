@@ -56,6 +56,7 @@ verify-fast-all: ## Run the complete host-safe source gate without Compose, kind
 	$(MAKE) test
 	$(MAKE) -C runtime/axnoded test-host
 	$(MAKE) -C runtime/axnoded vet
+	$(MAKE) egressd-verify
 	$(MAKE) -C network/bpfnet test
 
 verify-full: ## Run the serial full repository gate for broad changes or post-merge validation

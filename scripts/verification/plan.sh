@@ -115,27 +115,35 @@ for path in "${paths[@]}"; do
       ;;
   esac
   native_release_only=false
-  case "${path}" in sdk/contracts/*) sdk_fixtures=true; typescript=true; python=true ;; esac
-  case "${path}" in .x/*|docs/*) docs=true ;; esac
-  case "${path}" in apps/docs/*) docs=true; docs_site=true ;; esac
-  case "${path}" in sdk/proto/*|scripts/proto-generate.sh|scripts/proto-generated-check.sh) proto=true; root_go=true; axnoded=true ;; esac
+  # Select the checks owned by this path. A new component falls through to
+  # the full host-safe gate even when its parent already contains known modules.
   case "${path}" in
-    apps/cli/*|control/*|gateway/*|lib/go/*|runtime/imagemgr/*|runtime/tunneld/*|sdk/go/*|*/go.mod|*/go.sum|go.work|go.work.sum) root_go=true ;;
+    .x/*|docs/*) docs=true ;;
+    apps/docs/*) docs=true; docs_site=true ;;
+    sdk/contracts/*) sdk_fixtures=true; typescript=true; python=true ;;
+    sdk/proto/*)
+      proto=true; root_go=true; axnoded=true
+      case "${path}" in sdk/proto/axern/private/*) ;; *) typescript=true; python=true ;; esac
+      ;;
+    sdk/go/gen/*) proto=true; root_go=true ;;
+    sdk/python/src/axern/*|sdk/python/scripts/generate_proto.sh) proto=true; python=true ;;
+    runtime/axnoded/internal/apipb/*|runtime/axnoded/Makefile) proto=true; axnoded=true ;;
+    apps/cli/*|control/controld/*|gateway/gatewayd/*|lib/go/*|runtime/imagemgr/*|runtime/tunneld/*|sdk/go/*|go.work|go.work.sum) root_go=true ;;
+    runtime/axnoded/*) axnoded=true ;;
+    runtime/egressd/*) egressd=true ;;
+    network/bpfnet/*) bpfnet=true ;;
+    sdk/typescript/*|pnpm-workspace.yaml|pnpm-lock.yaml|package.json) typescript=true ;;
+    sdk/python/*|pyproject.toml|uv.lock) python=true ;;
+    VERSION) release_contract=true ;;
+    *) broad=true ;;
   esac
-  case "${path}" in runtime/axnoded/*) axnoded=true ;; esac
-  case "${path}" in runtime/egressd/*) egressd=true ;; esac
-  case "${path}" in network/bpfnet/*) bpfnet=true ;; esac
-  case "${path}" in *.ts|*.tsx|*.mts|*.cts|sdk/typescript/*|pnpm-workspace.yaml|pnpm-lock.yaml|package.json) typescript=true ;; esac
-  case "${path}" in *.py|sdk/python/*|pyproject.toml|uv.lock) python=true ;; esac
+  case "${path}" in */go.mod|*/go.sum) root_go=true ;; esac
+  case "${path}" in *.ts|*.tsx|*.mts|*.cts) typescript=true ;; esac
+  case "${path}" in *.py) python=true ;; esac
   case "${path}" in
     runtime/egressd/*|lib/go/networkpolicy/*|network/bpfnet/*|runtime/axnoded/cmd/network-policy-*|runtime/axnoded/cmd/verify-network-policy-*|runtime/axnoded/internal/egress/*|runtime/axnoded/internal/network/*|runtime/axnoded/internal/bpfnetstatus/*|runtime/axnoded/internal/nodeinventory/bpfnet_*|runtime/axnoded/internal/runtime/oci/spec_network.go|runtime/axnoded/internal/service/egress_*|runtime/axnoded/internal/service/network_policy_*|runtime/axnoded/internal/service/networking/*|runtime/axnoded/internal/service/allocation/egress_*|runtime/axnoded/scripts/qualification/*|sdk/proto/axern/private/runtime/egress/*|sdk/proto/axern/node/sandbox/v1/node.proto) network_policy_linux=true ;;
   esac
-  case "${path}" in VERSION|apps/cli/internal/localbundle/assets/images.list|.github/workflows/*|scripts/release/*|scripts/dev-env/docker-build-cache*|scripts/verification/*|scripts/verify-all.sh|scripts/verify-release.sh|scripts/grafana-assets-check.sh|scripts/helm-*-contract-check.sh|deploy/helm/*|deploy/images/*|mk/deploy.mk) release_contract=true ;; esac
-  case "${path}" in Makefile|mk/*|scripts/*|.github/*|deploy/*|examples/*) broad=true ;; esac
-  case "${path}" in
-    apps/*|control/*|gateway/*|lib/*|runtime/*|network/*|sdk/*|deploy/*|docs/*|examples/*|scripts/*|mk/*|.github/*|.x/*|AGENTS.md|Makefile|go.work|go.work.sum|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|pyproject.toml|uv.lock|VERSION) ;;
-    *) broad=true ;;
-  esac
+  case "${path}" in apps/cli/internal/localbundle/assets/images.list|.github/workflows/*|scripts/release/*|scripts/dev-env/docker-build-cache*|scripts/verification/*|scripts/verify-all.sh|scripts/verify-release.sh|scripts/grafana-assets-check.sh|scripts/helm-*-contract-check.sh|deploy/helm/*|deploy/images/*|mk/deploy.mk) release_contract=true ;; esac
 done
 
 if [[ "${broad}" == "true" && "${native_release_only}" == "false" ]]; then

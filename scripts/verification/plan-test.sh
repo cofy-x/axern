@@ -30,6 +30,15 @@ assert_plan python-sdk sdk/python/src/axern_sdk/client.py python false
 assert_plan sdk-fixtures sdk/contracts/v1/resources.json sdk-go,typescript,python false
 assert_plan sdk-fixtures-with-go $'sdk/contracts/v1/resources.json\nsdk/go/resources.go' go,typescript,python false
 assert_plan unknown-image images/unknown/build.py verify-fast-all true
+assert_plan unknown-runtime runtime/future/manifest.json verify-fast-all true
+assert_plan mixed-unknown $'sdk/python/src/axern_sdk/client.py\nsdk/future/contract.json' verify-fast-all true
+assert_plan public-proto sdk/proto/axern/control/workspace/v1/workspace.proto proto,go,axnoded,typescript,python false
+assert_plan private-proto sdk/proto/axern/private/control/node/v1/node.proto proto,go,axnoded false
+assert_plan node-schema runtime/axnoded/internal/apipb/v1/process.proto proto,go-modules,axnoded false
+assert_plan node-generator runtime/axnoded/Makefile proto,go-modules,axnoded false
+assert_plan go-generated sdk/go/gen/axern/control/run/v1/run.pb.go proto,go false
+assert_plan python-generator sdk/python/scripts/generate_proto.sh proto,python false
+assert_plan python-generated sdk/python/src/axern/control/run/v1/run_pb2.py proto,python false
 assert_plan classifier scripts/verification/plan.sh verify-fast-all,release-contract true true
 assert_plan classifier-test scripts/verification/plan-test.sh verify-fast-all,release-contract true true
 assert_plan release-workflow .github/workflows/release.yml verify-fast-all,release-contract true true
@@ -159,6 +168,10 @@ if grep -Eq '^mock_make=.*(test-py|lint-py|agent-images-smoke|verify-fast-all)' 
   echo 'workload image checks escaped their host-safe owner' >&2
   exit 1
 fi
+
+# Broad plans must include the race and vet checks selected for egressd alone.
+command make --no-print-directory -s -C "${ROOT_DIR}" verify-fast-all MAKE=echo >"${work_dir}/broad.out"
+grep -Fxq 'egressd-verify' "${work_dir}/broad.out"
 
 # Execute the Make wrappers with an inert interpreter to verify their argv
 # boundary. Spaces and shell punctuation in caller paths must stay data.
