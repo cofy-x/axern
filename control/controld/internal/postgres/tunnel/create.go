@@ -2,15 +2,14 @@ package pgtunnel
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
 	accesskernel "github.com/cofy-x/axern/control/controld/internal/kernel/access"
 	tunnelkernel "github.com/cofy-x/axern/control/controld/internal/kernel/tunnel"
+	"github.com/cofy-x/axern/control/controld/internal/postgres"
 	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
 	tunnelv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
-	"github.com/jackc/pgx/v5/pgconn"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -105,8 +104,7 @@ func (s *Store) Create(ctx context.Context, params tunnelkernel.CreateParams) (*
 		)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'','',$9,$10,$11,$12,$13,$14,$15)
 	`, session.GetSessionID(), session.GetAllocationID(), session.GetCreatorPrincipalID(), session.GetRemotePort(), relay.NodeTarget, session.GetRelayID(), session.GetClientEdgeTarget(), session.GetStatus().String(), hashToken(clientToken), nodeTokenEncrypted, hashToken(nodeToken), revision, now, now, expiresAt); err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		if postgres.IsUniqueViolation(err) {
 			return nil, grpcstatus.Error(codes.AlreadyExists, "active tunnel session already binds this allocation remote_port")
 		}
 		return nil, fmt.Errorf("insert tunnel session: %w", err)
