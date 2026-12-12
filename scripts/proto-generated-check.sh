@@ -79,12 +79,20 @@ for path in "${GENERATED_PATHS[@]}"; do
     cp -R "${candidate}/${path}/." "${before}/${path}/"
   fi
 done
-# These ignored binaries are installed by sdk/proto's pinned tools target.
-# Copy any existing cache so missing tools are installed only in the export.
-if [[ -d sdk/proto/bin ]]; then
-  cp -RL sdk/proto/bin "${candidate}/sdk/proto/"
+# Reuse the tool cache in the export. Each requested tool version has a
+# distinct target, so obsolete entries cannot stand in for the selected ones.
+cache="${PROTO_TOOLS_ROOT:-sdk/proto/bin}"
+if [[ -d "${cache}" ]]; then
+  mkdir -p "${candidate}/sdk/proto/bin"
+  cp -RL "${cache}/." "${candidate}/sdk/proto/bin/"
 fi
-(cd "${candidate}" && UV_PROJECT_ENVIRONMENT="${candidate}/.venv" bash scripts/proto-generate.sh)
+(
+  cd "${candidate}"
+  # The parent make exports command-line pins in the environment. Its flags
+  # also repeat assignments with higher precedence than this isolated cache.
+  unset MAKEFLAGS MFLAGS GNUMAKEFLAGS
+  PROTO_TOOLS_ROOT="${candidate}/sdk/proto/bin" UV_PROJECT_ENVIRONMENT="${candidate}/.venv" bash scripts/proto-generate.sh
+)
 
 drift=false
 for path in "${GENERATED_PATHS[@]}"; do

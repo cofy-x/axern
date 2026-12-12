@@ -29,6 +29,8 @@ make -C sdk/proto breaking
 make -C sdk/proto generate-go
 ```
 
+The Go generator versions are pinned in `tools.mk`. The shared API generator, the node generator and its Docker build use the same pins. Installed binaries are cached separately by platform, tool and requested version.
+
 The breaking check guards public/shared contracts. Repo-internal `axern/private/**` contracts may be redesigned with their consumers in the same change while Axern is in active development.
 
 Environment deletion physically removes the reusable Environment resource. Each admitted Run carries its immutable normalized and resolved Environment snapshots, so node creation and recovery never use a deleted source row or a compatibility tombstone.
