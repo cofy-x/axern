@@ -16,14 +16,6 @@ type ExtensionCapabilityJSON struct {
 	Value string `json:"value,omitempty"`
 }
 
-type CapabilityEvidenceJSON struct {
-	IdentityType        string `json:"identity_type"`
-	BootID              string `json:"boot_id,omitempty"`
-	MountIdentity       string `json:"mount_identity,omitempty"`
-	RuntimeBinaryDigest string `json:"runtime_binary_digest,omitempty"`
-	RuntimeConfigDigest string `json:"runtime_config_digest,omitempty"`
-}
-
 type CapabilityConditionJSON struct {
 	Key        *CapabilityKeyJSON `json:"key,omitempty"`
 	State      string             `json:"state"`
@@ -80,28 +72,6 @@ func newCapabilityKeyJSON(key *capabilityv1.CapabilityKey) *CapabilityKeyJSON {
 	default:
 		return nil
 	}
-}
-
-func newCapabilityEvidenceJSON(evidence *capabilityv1.CapabilityEvidence) *CapabilityEvidenceJSON {
-	if evidence == nil {
-		return nil
-	}
-	out := &CapabilityEvidenceJSON{}
-	switch identity := evidence.GetIdentity().(type) {
-	case *capabilityv1.CapabilityEvidence_Boot:
-		out.IdentityType = "boot"
-		out.BootID = identity.Boot.GetBootID()
-	case *capabilityv1.CapabilityEvidence_Mount:
-		out.IdentityType = "mount"
-		out.BootID = identity.Mount.GetBootID()
-		out.MountIdentity = identity.Mount.GetMountIdentity()
-	case *capabilityv1.CapabilityEvidence_Runtime:
-		out.IdentityType = "runtime"
-		out.BootID = identity.Runtime.GetBootID()
-		out.RuntimeBinaryDigest = identity.Runtime.GetRuntimeBinaryDigest()
-		out.RuntimeConfigDigest = identity.Runtime.GetRuntimeConfigDigest()
-	}
-	return out
 }
 
 func capabilityEnumLabel(value, prefix string) string {
