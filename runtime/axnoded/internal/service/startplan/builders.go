@@ -278,17 +278,6 @@ func BuildBundleTemplateRequest(
 	}
 }
 
-func BuildBundleTemplateRequestFromPreparedEnvironment(lrt *environmentcache.PreparedEnvironment) *apipb.CreateContainerRequest {
-	return &apipb.CreateContainerRequest{
-		Command:     append([]string(nil), lrt.Argv...),
-		Rootfs:      BuildContainerRootfs(lrt),
-		Mounts:      CloneEnvironmentMounts(lrt.Mounts),
-		Envs:        BuildStaticRuntimeEnv(lrt),
-		Cwd:         lrt.Cwd,
-		PrimaryUser: lrt.PrimaryUser,
-	}
-}
-
 func BuildCreateContainerRequest(
 	lrt *environmentcache.PreparedEnvironment,
 	request *runtime.StartRequest,
@@ -311,19 +300,6 @@ func BuildCreateContainerRequest(
 	}
 }
 
-func BuildStaticRuntimeEnv(lrt *environmentcache.PreparedEnvironment) []*runtime.KeyValue {
-	env := make([]*runtime.KeyValue, 0, len(lrt.RootFS.Env())+len(lrt.Env))
-	for _, e := range lrt.RootFS.Env() {
-		if parts := strings.SplitN(e, "=", 2); len(parts) == 2 {
-			env = append(env, &runtime.KeyValue{Key: parts[0], Value: parts[1]})
-		}
-	}
-	for k, v := range lrt.Env {
-		env = append(env, &runtime.KeyValue{Key: k, Value: v})
-	}
-	return env
-}
-
 func KeyValuesFromStringMap(values map[string]string) []*runtime.KeyValue {
 	if len(values) == 0 {
 		return nil
@@ -333,24 +309,4 @@ func KeyValuesFromStringMap(values map[string]string) []*runtime.KeyValue {
 		env = append(env, &runtime.KeyValue{Key: k, Value: v})
 	}
 	return env
-}
-
-func CloneEnvironmentMounts(input []*runtime.Mount) []*runtime.Mount {
-	if len(input) == 0 {
-		return nil
-	}
-	out := make([]*runtime.Mount, 0, len(input))
-	for _, mount := range input {
-		if mount == nil {
-			out = append(out, nil)
-			continue
-		}
-		out = append(out, &runtime.Mount{
-			Target:  mount.Target,
-			Type:    mount.Type,
-			Source:  mount.Source,
-			Options: append([]string(nil), mount.Options...),
-		})
-	}
-	return out
 }

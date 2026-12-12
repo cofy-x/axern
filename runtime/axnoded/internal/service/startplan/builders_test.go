@@ -20,10 +20,12 @@ func TestTerminalEnvironmentPrecedenceAcrossStartAndTemplate(t *testing.T) {
 			field := reflect.ValueOf(rf).Elem().FieldByName("env")
 			reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem().Set(reflect.ValueOf([]string{"TERM=image"}))
 			lrt := &environmentcache.PreparedEnvironment{RootFS: rf}
-			request := &apipb.StartRequest{Environment: &apipb.ResolvedEnvironment{}, Env: map[string]string{}}
+			request := &apipb.StartRequest{
+				Environment: &apipb.ResolvedEnvironment{Argv: []string{"/bin/true"}},
+				Env:         map[string]string{},
+			}
 			if level != "image" {
-				lrt.Env = map[string]string{"TERM": "environment"}
-				request.Environment.Env = lrt.Env
+				request.Environment.Env = map[string]string{"TERM": "environment"}
 			}
 			if level == "run" {
 				request.Env["TERM"] = "run"
@@ -32,13 +34,13 @@ func TestTerminalEnvironmentPrecedenceAcrossStartAndTemplate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			static := &apipb.CreateContainerRequest{Command: []string{"/bin/true"}, Envs: BuildStaticRuntimeEnv(lrt)}
+			static := BuildBundleTemplateRequest(lrt, request)
 			template, err := loader.PrepareBundleTemplate(oci.TemplateOptions{Request: static})
 			if err != nil {
 				t.Fatal(err)
 			}
 			for _, cached := range []bool{false, true} {
-				create := &apipb.CreateContainerRequest{Command: []string{"/bin/true"}, Rootfs: &apipb.Rootfs{RootDir: root}, Envs: BuildStartEnv(lrt, request)}
+				create := BuildCreateContainerRequest(lrt, request, BuildStartEnv(lrt, request))
 				opts := oci.LoadOptions{ContainerID: "allocation", Request: create}
 				if cached {
 					opts.ContainerID = "allocation-template"
