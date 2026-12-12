@@ -39,6 +39,18 @@ done
 # Execute the real orchestration without starting Docker or compiler workloads.
 make() { return "${MOCK_MAKE_STATUS:-0}"; }
 export -f make
+# Exercise both ends of a range and the make routing for subsystem stages.
+bash "${VERIFY}" --include-proto-breaking --include-bpfnet-generate-check \
+  --from proto-breaking --to build >"${work_dir}/range.log"
+grep '^+ ' "${work_dir}/range.log" >"${work_dir}/commands"
+printf '%s\n' '+ make -C sdk/proto breaking' '+ make -C network/bpfnet generate-check' '+ make build' | cmp - "${work_dir}/commands"
+(
+  uname() { echo Darwin; }
+  export -f uname
+  bash "${VERIFY}" --from axnoded-test --to axnoded-verify-docker-runsc
+) >"${work_dir}/darwin.log"
+grep '^+ ' "${work_dir}/darwin.log" >"${work_dir}/commands"
+printf '%s\n' '+ make -C runtime/axnoded test-host' '+ make axern-cli-e2e' '+ make -C runtime/axnoded verify-docker-runsc' | cmp - "${work_dir}/commands"
 VERIFY_TIMINGS_FILE="${work_dir}/success.tsv" \
   bash "${VERIFY}" --from build --to build >"${work_dir}/success.log"
 awk -F '\t' 'NR == 2 {if ($1 != "build" || $2 !~ /^[0-9]+$/ || $3 != 0) exit 1; found=1} END {if (!found || NR != 2) exit 1}' "${work_dir}/success.tsv"
