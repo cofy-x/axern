@@ -1,6 +1,6 @@
 # Runtime Logs
 
-Use this document to understand the critical runtime stack logs and what each one means. It is environment-neutral: compose, kind, Helm, and future cloud deployments should all map their log collection commands back to these same components and node-local paths.
+Use this document to understand the critical runtime stack logs and what each one means. The table maps components to their log paths for local development and deployed services.
 
 For local compose and kind commands, see [Local Troubleshooting](../../deploy/local/troubleshooting.md).
 
@@ -20,7 +20,7 @@ For local compose and kind commands, see [Local Troubleshooting](../../deploy/lo
 
 ## Node-Local Paths
 
-These paths are inside the node runtime environment, such as the compose `node` container, a kind `node-all-in-one` pod, or a future node-runtime host.
+These paths are inside the node runtime environment, such as the compose `node` container, a kind `node-all-in-one` pod, or a host running the native services.
 
 | Path                                | Meaning                                                      |
 | ----------------------------------- | ------------------------------------------------------------ |

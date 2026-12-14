@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-labelledby="title desc">
   <title id="title">Axern — Self-hosted execution for AI agents</title>
-  <desc id="desc">Execution model, not a terminal recording: Environment defines the reusable specification, Run owns the request and result, Allocation identifies one execution, and runsc provides sandbox isolation.</desc>
+  <desc id="desc">Environment supplies inputs, Run tracks the request and result, Allocation identifies one execution, and runsc isolates the workload.</desc>
   <rect width="1200" height="420" rx="24" fill="#0b0d12"/>
   <g transform="translate(64 56) scale(0.875)">
     <rect width="64" height="64" rx="15" fill="#111318" stroke="#2e3442" stroke-width="1.5"/>
@@ -11,8 +11,8 @@
     <text x="64" y="202" fill="#f5f5f7" font-size="52" font-weight="700" letter-spacing="-1.5">Self-hosted</text>
     <text x="64" y="266" fill="#78a7ff" font-size="60" font-weight="700" letter-spacing="-1.5">agent execution.</text>
     <g fill="#b2b8c5" font-size="20">
-      <text x="64" y="318">Self-hosted · gVisor isolation</text>
-      <text x="64" y="350">Single-host-first direction.</text>
+      <text x="64" y="318">OCI images · gVisor isolation</text>
+      <text x="64" y="350">Processes, terminals and files</text>
     </g>
     <text x="64" y="390" fill="#9aa0ad" font-size="18">Go · Python · TypeScript SDKs</text>
   </g>

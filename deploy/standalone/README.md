@@ -8,7 +8,7 @@ Use the opt-in [startup and idle measurement](MEASUREMENT.md) harness to record 
 
 ## Build
 
-Build natively on Ubuntu 24.04, on amd64 or arm64, from a clean committed checkout. Cross-compilation and other build distributions are rejected by the initial profile. Use the repository's Go version with locked dependencies. Generated protobuf prerequisites follow the existing repository bootstrap and module build instructions. The native payload includes OCI image management.
+Build natively on Ubuntu 24.04, on amd64 or arm64, from a clean committed checkout. Cross-compilation and other build distributions are rejected by the current build profile. Use the repository's Go version with locked dependencies. Generated protobuf prerequisites follow the existing repository bootstrap and module build instructions. The native payload includes OCI image management.
 
 Obtain the full `gvisor.tar.bz2` archive selected by [gvisor.lock](../../runtime/axnoded/gvisor.lock). The upstream URL is `https://storage.googleapis.com/gvisor/releases/release/<AXERN_GVISOR_RELEASE>/<x86_64-or-aarch64>/gvisor.tar.bz2`. This is a build input, not a delivered payload. The builder verifies its architecture-specific SHA-512, then selects only `runsc` and the four helpers in [gvisor-selected.lock.json](../../runtime/axnoded/gvisor-selected.lock.json). Each selected file must match its locked SHA-256, size, mode and ELF architecture before packaging; the builder does not execute upstream binaries.
 
@@ -48,7 +48,7 @@ The payload contains no node identity, TLS/private keys, database, registry cred
 
 ## Verify Without Installation
 
-Use an expected SHA-256 from a trusted build receipt or future authenticated release metadata. Computing a checksum from an unknown download and passing that same checksum proves no origin.
+Use an expected SHA-256 from a trusted build receipt or authenticated release metadata. Computing a checksum from an unknown download and passing that same checksum proves no origin.
 
 ```bash
 make native-runtime-verify \

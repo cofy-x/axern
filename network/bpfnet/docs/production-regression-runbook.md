@@ -1,6 +1,6 @@
 # bpfnet Production Regression Runbook
 
-This runbook is the repeatable Kubernetes validation flow for bpfnet production replacement. It avoids cluster names, regions, registry names, image tags, kubeconfigs, and rollout revisions. Use it with [Production Replacement Baseline](production-replacement-baseline.md).
+Run these Kubernetes checks with the [bpfnet regression baseline](production-replacement-baseline.md). Keep deployment-specific configuration and credentials local.
 
 ## Preconditions
 

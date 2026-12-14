@@ -20,7 +20,7 @@ make verify-changed-plan
 make verify-changed
 ```
 
-Set `VERIFY_BASE=<ref>` when the comparison base is not `origin/main`. For a broad or unclassifiable source change, the planner fails safe to `make verify-fast-all`, the complete host-safe source gate. Protobuf generated output checks finish before any Go compilation.
+Set `VERIFY_BASE=<ref>` when the comparison base is not `origin/main`. For a broad or unclassifiable source change, the planner fails safe to `make verify-fast-all`, the complete host-safe source gate. Protobuf generated output checks finish before any Go compilation. `make test-go` runs shared library tests directly and checks the Go SDK separately with `GOWORK=off` and its own dependency lock. Run `make verification-plan-contract` when changing how paths map to checks.
 
 Workflow, verification orchestration, and shared Docker build-cache changes also select `make release-check`. These paths can invalidate release and image-build contracts even without modifying release artifacts; local verification runs those contracts before merging.
 

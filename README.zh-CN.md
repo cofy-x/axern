@@ -14,24 +14,21 @@
   <a href="./README.md">English</a>
 </p>
 
-Axern 的定位是**面向 Agent 的单机执行与持久工作区基础设施**，以开源、自托管方式提供。目前通过 gVisor（runsc）提供隔离执行，并提供实验性的单写者 Workspace。CLI 与 Go、Python、TypeScript SDK 暴露相同的公共 API，覆盖 Environment、Run、Sandbox 进程与文件、Tunnel、生命周期状态和 Allocation 范围的访问能力。gVisor/runsc 是唯一的长期执行后端。
-
-主要使用场景是在一台 Linux 主机上运行个人 Agent 系统：独立的 worker、可检查的执行状态、保留工作数据，以及较低的运维复杂度。Agent 的会话、配置、规划、协作与工作流由调用方应用负责。详见[产品方向](./docs/product/product-direction.md)和[单机 serving 决策](./docs/decisions/single-host-agent-serving.md)。
+Axern 是一个开源的自托管执行平台。你可以通过 CLI 或 Go、Python、TypeScript SDK 启动 Run、查看进程和文件并取回结果。Linux 节点使用 gVisor（`runsc`）隔离任务。
 
 > **项目状态：** Axern 处于 pre-1.0 阶段。Ubuntu 24.04 的[原生预览包](./deploy/standalone/INSTALL.md#published-native-previews)包含 CLI、服务、gVisor 和 systemd 安装程序。持久 Workspace 需要启用项目配额的独立 XFS 挂载。[冷升级流程](./deploy/standalone/INSTALL.md#qualify-an-experimental-archive-transition)列出了已验收的 amd64 预览版本组合。运维人员也可以在排空任务、隔离旧主机后[从冷备恢复到替换主机](./deploy/standalone/INSTALL.md#qualify-a-replacement-node)。Docker Compose 用于本地开发。Allocation 本地文件随执行清理，封存输出在清理开始 15 分钟后过期。
 >
 > 本文档为中文译文，内容以 [英文版](./README.md) 为准。
 
-持久领域链路为 **Environment → Run → Allocation → runsc sandbox**。以下概念描述 Agent 系统如何使用这条链路，不引入第二套执行生命周期或 Axern Agent 资源。
+## 执行与文件
 
-| 概念 | 职责与状态 |
+[Environment](./docs/product/domain-model.md#environment) 定义 Run 的执行输入。每个 Run 都有独立的 Allocation，SDK 通过 Sandbox 访问这次执行。即使使用同一批文件，新的 Run 也会获得新的 Allocation。
+
+| 需求 | 当前用法 |
 | --- | --- |
-| Image | 不可变的运行环境、工具和参考资料。Environment 解析执行输入与策略；只读 ImageMount 提供额外的镜像内容。 |
-| Workspace | **实验性：** 绑定一个 Node、具有独立身份、授权、块数／inode 容量和显式删除语义的保留数据；每个 Workspace 只有一个受约束的写入者。 |
-| Sandbox | 一个 Run/Allocation 的运行时视图与 SDK 门面，提供进程和文件系统访问，不拥有持久 Agent 会话。 |
-| AgentSession | 调用方拥有的对话、配置、规划和协作状态；Axern 执行 worker，但不解释其会话语义。 |
-
-默认协作方式是独立的可写工作目录、共同的只读参考资料，以及由调用方明确发布、合并或交接的产物。可以使用独立 Workspace 或 Allocation 临时目录、只读镜像挂载和明确的结果交接；同时多写的共享挂载不属于当前单写者契约。
+| 共用工具或只读输入 | 使用 OCI 镜像或额外挂载的只读镜像。 |
+| 仅供本次执行使用的文件 | 写入 Allocation 的私有文件系统。需要导出的文件须在启动前声明，并在过期前下载。 |
+| 跨 Run 继续编辑文件 | 在绑定的 Node 上挂载实验性 [Workspace](./docs/architecture/storage-architecture.md#managed-workspaces)。上一次挂载释放后，新写入者才能接手。 |
 
 [Agent 工作负载镜像](./images/agents/README.md)复用基础系统和开发工具链，再分别加入官方 Claude Code 或 Codex 程序。通过 `make agent-images` 在本地构建；模型凭据、提供方选择、任务和会话策略由调用方在运行时配置。
 
@@ -62,14 +59,6 @@ make axern-cli-build
 - **Agent 沙箱：** 在 runsc 隔离边界后执行 agent 生成的代码，同时保留进程、文件、终端和输出 API。
 - **并行 Agent 任务：** 通过独立 Run 执行编码、研究、评测或数据处理任务，并显式记录输入、输出和生命周期证据。
 - **SDK 驱动执行：** 通过正式发布的 SDK 创建 Run、操作其 Allocation、封存有限的声明输出、将成功执行后的可写 rootfs 发布为可复用 Environment，并使用公共资源身份恢复查询。
-
-## 为什么选择 Axern
-
-- **服务你的 Agent 系统：** 通过同一套 Run 执行模型组合隔离任务，规划、记忆和协作逻辑由你的应用负责。
-- **持久化控制平面：** 以 PostgreSQL 为后端的意图、放置、租约、Allocation 级状态、健康和清理信息，在进程或节点重启后依然保持权威。
-- **单一生产运行时：** runsc 工作负载使用相同的公共 API；OCI 镜像提供可复现的根文件系统输入。
-- **真实的数据面访问：** 进程流、文件、归档、SSH 兼容终端和反向 TCP 隧道都是 allocation 的显式能力。
-- **聚焦的演进方向：** 优先简化单机部署并支持持久工作数据；这些能力实现期间，现有 Compose、kind 和 Helm 部署契约仍有文档说明。
 
 ## 架构
 

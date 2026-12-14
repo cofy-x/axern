@@ -1,18 +1,14 @@
 # Stable Domain Model
 
-This document defines Axern's stable product identities, lifecycle ownership, and platform boundary. Internal tables, packages, transports, and caches may change, but they must preserve this model and cannot create a parallel execution lifecycle.
+This document describes the public identities and lifecycle guarantees implemented by this revision. See [runtime architecture](../architecture/runtime-architecture.md) for component ownership and [storage architecture](../architecture/storage-architecture.md) for file lifetime and recovery.
 
-## Platform Boundary
+## Execution
 
-Axern is a self-hosted execution platform for AI agents with gVisor isolation. Caller workflows remain outside the Run and Allocation state machine. This document describes implemented public identities; the [Product Direction](product-direction.md) and [Single-Host Architecture Decision](../decisions/single-host-agent-serving.md) define the single-host serving scope. Experimental persistent Workspaces require explicit storage enforcement. The [native installation guide](../../deploy/standalone/INSTALL.md#qualify-a-replacement-node) defines the qualified cold backup and isolated replacement-Node procedure for the managed XFS profile.
-
-The only durable execution chain is:
+An Environment supplies the execution inputs. A Run records the request and result. Its Allocation identifies the execution on a Node. The SDK exposes these operations through `Sandbox`.
 
 ```text
 Environment -> Run -> Allocation -> runsc sandbox
 ```
-
-`Sandbox` is the SDK experience over this chain, not another control-plane resource. A new first-class object requires an independent stable identity, lifecycle or authorization boundary, durable ownership after client exit, and a demonstrated execution-platform need that existing objects cannot express.
 
 ## Public Durable Roots
 
@@ -58,7 +54,7 @@ Rootfs sealing is an optional Run finalization result independent from workload 
 
 A Workspace has an independent, never-reused identity, bound Node, retained block/inode charge and explicit deletion. Create provisions data asynchronously. A Run optionally freezes one Workspace attachment at `/workspace`; its generation binds exactly one Allocation. Stopping a Run retains files and charge. Another writer requires confirmed runtime, Gofer and mount cleanup plus the matching `RELEASED` receipt; lease expiry or terminal Run status alone cannot release it.
 
-The public lifecycle is `PROVISIONING -> READY | UNAVAILABLE -> DELETING -> DELETED`; attachment is a separate fact under the Workspace. `READY` does not mean unattached. Missing or replaced retained data is unavailable, never an empty successful recovery. Namespace deletion and Node retirement retain these data obligations. See the [single-writer decision](../decisions/single-writer-workspaces.md) for the storage, authority and maintenance boundaries.
+The public lifecycle is `PROVISIONING -> READY | UNAVAILABLE -> DELETING -> DELETED`. Attachment is a separate fact under the Workspace. `READY` does not mean unattached. Missing or replaced retained data is unavailable, never an empty successful recovery. Namespace deletion and Node retirement retain these data obligations. See the [managed Workspace implementation](../architecture/storage-architecture.md#managed-workspaces) for the storage, authority and maintenance boundaries.
 
 ### Secret
 
@@ -146,17 +142,6 @@ Rootfs sealing is a separate cleanup barrier for explicitly requested successful
 
 Run and Allocation never double-own a fact: Run owns immutable execution intent and public result; Allocation owns concrete binding and infrastructure convergence; axnoded owns the observed local runtime and cleanup projection.
 
-## Outside The Core
-
-| Concept | Owner |
-| --- | --- |
-| Service, Replica, Route, Rollout | External PaaS or application |
-| Function, Invoke, worker dispatch | Caller queue or workflow system |
-| General or distributed Volume provisioning | External storage layer |
-| Dashboard, IDE, cluster, region, cloud account and image-build service orchestration | Composed product or deployment infrastructure |
-
-Axern maintains [workload image recipes](../../images/agents/README.md), their shared toolchains and local build/check commands. This source ownership does not create a control-plane image-build service, Agent resource or model-provider configuration authority.
-
 ## Invariants
 
 1. Environment input is immutable, verifiable, and rebuildable on an eligible Node.
@@ -170,4 +155,4 @@ Axern maintains [workload image recipes](../../images/agents/README.md), their s
 9. Cleanup is idempotent, owner-aware, and observable; unknown state is not safely released.
 10. Caller policy remains outside the Run/Allocation state machine.
 
-Public protobufs, SDK types, CLI nouns, and durable records must use these meanings. Internal schema or transport changes may be coordinated atomically, but compatibility exists only where the published public contract defines it. A proposed new product object must prove independent identity, lifecycle, authorization, cleanup, and a real workload that existing objects cannot express.
+Keep public protobufs, SDKs, CLI output, and persisted records consistent with the published contract for the affected version.

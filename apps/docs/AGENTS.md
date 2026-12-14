@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`apps/docs` is the public localized documentation site. Use the [site README](README.md) for commands and the [visual direction](../../docs/decisions/docs-site-visual-direction.md) for presentation constraints.
+`apps/docs` is the public localized documentation site. Use the [site README](README.md) for build commands and homepage checks.
 
 ## Ownership Boundaries
 

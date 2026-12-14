@@ -2,7 +2,7 @@
 
 Cloud-neutral packaging and deployment assets owned by Axern live here.
 
-The product direction prioritizes Linux single-host serving with gVisor (`runsc`), while macOS supports clients and VM-backed local development. [Single-Host Agent Serving](../docs/decisions/single-host-agent-serving.md) defines the deployment direction. [Native Linux deployment](standalone/README.md) provides candidate runtime packaging and experimental systemd installation. Compose and kind are development and verification environments; Helm is the Kubernetes deployment surface. The native candidate is not a qualified durable serving profile.
+[Native Linux deployment](standalone/README.md) packages an experimental systemd installation. [Compose and kind](local/README.md) support local development and verification. The [Helm chart](helm/axern/README.md) deploys Axern on Kubernetes. See the guide for each environment for its prerequisites and qualification scope.
 
 Local surface:
 

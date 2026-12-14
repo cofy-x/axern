@@ -37,7 +37,6 @@ Optional capabilities are image/profile features. They are discoverable through 
 | Capability     | Availability Rule                                                        | Product Surface                                                |
 | -------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------- |
 | `computer_use` | Desktop session and required display/input/screenshot tools are present. | Desktop status, screenshot, display, mouse, and keyboard APIs. |
-| VNC / noVNC    | Future desktop transport profile explicitly enables it.                 | Future authorized desktop transport APIs.                      |
 
 ## Workload Image Matrix
 

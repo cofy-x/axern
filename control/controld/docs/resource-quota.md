@@ -1,19 +1,20 @@
-# Resource Quota Design
+# Namespace Resource Quotas
 
-This document defines the control-plane design for Namespace resource quotas. Quota is an admission ceiling over immutable Allocation resource requests; it is not a second resource lifecycle.
+The Namespace quota covers two kinds of capacity. Run admission checks immutable Allocation requests. [Managed Workspaces](../../../docs/architecture/storage-architecture.md#managed-workspaces) have a separate charge for retained bytes and inodes.
 
 ## Ownership
 
 - `namespace_resource_quotas` owns the Namespace admission limits.
 - A non-released `allocations` row owns its admitted CPU, sandbox-memory, and ephemeral-storage charge.
+- Each Workspace whose status is not `DELETED` contributes its capacity and inode limit to retained usage.
 - `axnoded` owns runtime enforcement and node-local resource recovery.
 - `namespace_quota_events` is retained diagnostic history for rejected admissions. It never participates in admission or cleanup.
 
-There is no Reservation entity, reservation table, release timestamp, or quota usage cache. Allocation cleanup reaching `RELEASED` is the only event that returns its charged capacity.
+An Allocation releases its charge at `RELEASED`. A Workspace retains its charge through detachment until deletion is confirmed.
 
 ## Policy
 
-Quota is Namespace-scoped and evaluates `resources.requests`. Runtime `resources.limits` remain hard ceilings enforced by axnoded. Nullable quota limits mean unlimited. CPU overcommit is a Node admission policy and never multiplies Namespace quota; memory and ephemeral storage remain strict.
+Run admission evaluates `resources.requests`. Runtime `resources.limits` remain hard ceilings enforced by axnoded. Nullable quota limits mean unlimited. CPU overcommit is a Node admission policy and never multiplies Namespace quota. Memory and ephemeral storage remain strict.
 
 ```text
 used_cpu_milli + requested_cpu_milli <= cpu_milli_limit
@@ -56,9 +57,9 @@ Placement is a request-scoped prefilter. The locked transaction is the only auth
 
 ## Usage And Cleanup
 
-Active usage is derived directly from Allocations whose lifecycle is not `RELEASED`. This intentionally keeps capacity charged after a Run becomes terminal while runtime, cgroup, egress, or filesystem cleanup is still pending. The allocation lifecycle reconciler changes the row to `RELEASED` only after axnoded confirms idempotent deletion.
+Active execution usage is derived directly from Allocations whose lifecycle is not `RELEASED`. This intentionally keeps capacity charged after a Run becomes terminal while runtime, cgroup, egress, or filesystem cleanup is still pending. The allocation lifecycle reconciler changes the row to `RELEASED` only after axnoded confirms idempotent deletion.
 
-Namespace usage is joined through `Allocation -> Run -> Namespace`; Namespace identity is not copied onto Allocation. Node usage comes directly from the immutable Allocation binding. Database charges are compared with the latest node-local commitments so an observation lag cannot make live capacity reusable.
+Execution usage for a Namespace is joined through `Allocation -> Run -> Namespace`. Namespace identity is not copied onto Allocation. Node usage comes directly from the immutable Allocation binding. Database charges are compared with the latest node-local commitments so an observation lag cannot make live capacity reusable.
 
 ## Diagnostics
 
@@ -66,7 +67,7 @@ Admission errors use `google.rpc.ErrorInfo` with domain `axern.control.resource_
 
 `namespace_quota_events` stores only committed `admission_rejected` decisions. The event names the requested Environment and has no `run_id`, because no Run exists after rejection. Event `used_*` fields are point-in-time quantities used for diagnosis; they are never read as current usage or lifecycle truth.
 
-Metrics and read APIs derive current values from the quota policy and Allocation rows:
+The current execution metrics use the quota policy and Allocation rows.
 
 ```text
 controld_namespace_resource_current{namespace,resource,state=limit}
@@ -74,11 +75,9 @@ controld_namespace_resource_current{namespace,resource,state=used}
 controld_namespace_resource_current{namespace,resource,state=available}
 ```
 
-The `used` state is derived from non-released Allocation charges.
-
 ## Namespace Lifecycle
 
-Namespace deletion is an irreversible tombstone transition. It is rejected while the Namespace owns non-terminal Runs, non-released Allocations, live Environments, or Secrets. Historical terminal Runs and rejected-admission events retain their foreign-key identity for auditability without becoming active usage.
+Namespace deletion is an irreversible tombstone transition. It is rejected while the Namespace owns non-terminal Runs, non-released Allocations, retained Workspaces, active role bindings, live Environments, or Secrets. Historical terminal Runs and rejected-admission events retain their foreign-key identity for auditability without becoming active usage.
 
 ## Package Boundaries
 
@@ -86,5 +85,3 @@ Namespace deletion is an irreversible tombstone transition. It is rejected while
 - `internal/postgres/resourceadmission` owns locks, authoritative usage queries, candidate revalidation, and the atomic Run/Allocation write.
 - `internal/application/run` maps typed admission outcomes to Run/API results; it does not sum or cache usage.
 - axnoded enforces limits and reports node-local commitments; it cannot release the control-plane Allocation charge.
-
-Do not add a Reservation table, usage cache, release outbox, or a second admission path. Any future quota dimension must be derived from the same owner row and released by the same Allocation lifecycle transition.

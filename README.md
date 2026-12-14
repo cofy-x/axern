@@ -14,22 +14,19 @@
   <a href="./README.zh-CN.md">简体中文</a>
 </p>
 
-Axern is open-source, self-hosted infrastructure for **single-host agent execution and persistent workspaces**. It provides isolated execution through gVisor (`runsc`) and experimental single-writer Workspace resources. The CLI and Go, Python, and TypeScript SDKs expose the same public APIs for Environments, Runs, sandbox processes and files, Tunnels, lifecycle state, and Allocation-scoped access. gVisor/runsc is the sole long-term execution backend.
-
-The primary use case is a personal agent system on one Linux host: independent workers, inspectable execution, retained working data, and a small operational surface. Agent sessions, configuration, planning, collaboration, and workflows belong to caller applications. See the [product direction](./docs/product/product-direction.md) and [single-host serving decision](./docs/decisions/single-host-agent-serving.md).
+Axern is an open-source platform for running isolated tasks on your own infrastructure. Use the CLI or the Go, Python, and TypeScript SDKs to start a Run, inspect its processes and files, and retrieve results. Linux nodes use gVisor (`runsc`) for isolation.
 
 > **Project status:** Axern is pre-1.0. The [native preview](./deploy/standalone/INSTALL.md#published-native-previews) packages the CLI, services, gVisor and systemd installer for Ubuntu 24.04. Persistent Workspaces require dedicated XFS storage with project quotas. The [cold upgrade procedure](./deploy/standalone/INSTALL.md#qualify-an-experimental-archive-transition) lists the qualified amd64 preview pair. Operators can also [restore a drained installation on a replacement host](./deploy/standalone/INSTALL.md#qualify-a-replacement-node) after fencing the original. Docker Compose serves local development. Allocation-local files follow the execution lifetime, and sealed outputs expire 15 minutes after cleanup begins.
 
-The durable chain is **Environment → Run → Allocation → runsc sandbox**. The following concepts describe how an agent system uses that chain; they do not introduce another execution lifecycle or an Axern Agent resource.
+## Execution and files
 
-| Concept | Responsibility and status |
+An [Environment](./docs/product/domain-model.md#environment) specifies the input for a Run. Each Run gets a unique Allocation. The SDK's Sandbox gives you access to that execution. Starting a new Run creates a new Allocation, even if it uses the same files.
+
+| What you need | How Axern handles it |
 | --- | --- |
-| Image | Immutable runtime, tools, and reference inputs. Environments resolve execution inputs and policy; read-only ImageMounts provide additional image content. |
-| Workspace | **Experimental:** retained working data on one bound Node, with its own identity, authorization, block/inode capacity and explicit deletion. One fenced writer per Workspace. |
-| Sandbox | The running execution view and SDK facade over one Run/Allocation, including its processes and filesystem access. It does not own a persistent Agent session. |
-| AgentSession | Caller-owned conversation, configuration, planning, and coordination state; Axern executes the worker without interpreting that session. |
-
-The default collaboration pattern is independent writable working directories, common read-only references, and explicitly published results that the caller merges or hands off. Use separate Workspaces or Allocation-local directories, read-only image mounts, and explicit result handoff. Simultaneous shared writable mounts remain outside the single-writer contract.
+| Common tools or read-only inputs | Use an OCI image or an additional read-only image mount. |
+| Files for one execution | Write to the Allocation's private filesystem. Declare outputs before starting and download them before expiry. |
+| Editable files across Runs | Attach an experimental [Workspace](./docs/architecture/storage-architecture.md#managed-workspaces) on its bound Node. A new writer must wait for the previous attachment to be released. |
 
 [Agent workload images](./images/agents/README.md) share a base and development toolchain, then add official Claude Code or Codex programs in separate layers. Build them locally with `make agent-images`; model credentials, provider selection, tasks and session policy remain runtime inputs owned by the caller.
 
@@ -60,14 +57,6 @@ For repository development, run `make verify-changed` and the affected Linux che
 - **Agent sandboxes:** execute agent-generated code behind a runsc isolation boundary while retaining process, file, terminal, and output APIs.
 - **Concurrent agent tasks:** execute coding, research, evaluation, or data processing work through independent Runs, with explicit inputs, outputs, and lifecycle evidence.
 - **SDK-driven execution:** use a released SDK to create Runs, operate their Allocations, seal bounded declared outputs, publish a successful writable rootfs as a reusable Environment, and recover by public resource identity.
-
-## Why Axern
-
-- **Execution for your agent system:** compose isolated agent tasks through the same Run execution model while keeping planning, memory, and collaboration in your application.
-- **Durable control plane:** PostgreSQL-backed intent, placement, leases, allocation-scoped status, health, and cleanup state remain authoritative across process or node restarts.
-- **One production runtime:** runsc workloads use the same public APIs; OCI images provide reproducible rootfs inputs.
-- **Real data-plane access:** process streams, files, archives, SSH-compatible terminals, and reverse TCP tunnels are explicit allocation capabilities.
-- **A focused direction:** prioritize simpler single-host deployment and persistent working data; existing Compose, kind, and Helm deployment contracts remain documented while that work is implemented.
 
 ## Architecture
 

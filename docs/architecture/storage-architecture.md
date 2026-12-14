@@ -2,7 +2,7 @@
 
 Axern separates durable control state, optional managed Workspace data, Allocation-local writable files and bounded outputs. Workspace is an experimental retained-data resource; bounded output retention is not a general durable output-storage service.
 
-Managed Workspaces follow the [single-writer contract](../decisions/single-writer-workspaces.md) within the [single-host serving direction](../decisions/single-host-agent-serving.md). They require explicit XFS project-quota enforcement and remain host-local. The [experimental replacement-host procedure](../../deploy/standalone/INSTALL.md#qualify-a-replacement-node) restores a coherent, stopped system and data disk pair on an isolated host with the same filesystem identity after fencing the original installation.
+The [managed Workspace profile](#managed-workspaces) uses XFS project quotas on the bound Node. [Cold backup and restore](#cold-backup-and-restore) describes the records and storage needed for recovery.
 
 ## Data Ownership And Lifetime
 
@@ -24,13 +24,25 @@ Runtime Secret projections are not Workspace files or image inputs. The node ver
 
 ## Managed Workspaces
 
-Create provisions an authorized, Namespace-scoped Workspace on an explicit Node, with finite block and inode hard limits. PostgreSQL retains the granted capacity while provisioning, attached, detached, unavailable or deleting. A durable reconciliation intent retries provisioning and deletion. Namespace deletion and Node retirement reject outstanding retained-data obligations.
+### Provisioning and capacity
 
-Run admission locks Namespace, Node and Workspace, rechecks the current actor, and freezes the sole writer generation with the new Run, Allocation and create intent. The node verifies its private owner record, stable filesystem/directory identity and effective project quota before mounting `/workspace`. Image mounts, Secret projections and other mounts cannot overlap that target. The public API never accepts host paths or exposes quota identifiers or private owner records.
+The control plane records the Workspace ID, Namespace, bound Node, capacity charge, and provisioning intent in one transaction. The node provisions a private directory with an XFS project ID, inherited project assignment, and finite block and inode limits. It verifies enforcement and records ownership outside the guest-writable directory before reporting availability. Provisioning and deletion retry against the same identity.
 
-Cancellation retains the data. Writer release requires exact runtime, Sentry/Gofer and mount cleanup, a durable matching generation receipt and Allocation `RELEASED`. Terminal Run status, lease expiry and an RPC timeout cannot transfer ownership. Delayed requests cannot affect a newer generation. SDK readiness waiters observe both `READY` data and an empty attachment; they do not reserve a writer.
+PostgreSQL retains the charge during provisioning, attachment, detachment, unavailability, and deletion. This charge is independent of the Allocation's ephemeral rootfs. Quota limits do not reserve physical blocks. Operators must also account for image caches, filesystem overhead, and other host writes. Outstanding data obligations block Namespace deletion and Node retirement.
 
-Delete rejects active attachments, records intent, and verifies only the owned data tree. Capacity remains charged through partial cleanup and unavailable disks. A missing retained directory is not recreated, and guest-created symlinks or unexpected mounts cannot redirect deletion. Rootfs publication cannot be combined with a Workspace in this profile; declared output capture remains a separate bounded handoff operation.
+### Admission and writer release
+
+A Run can attach one Workspace at `/workspace` on its bound Node. Admission locks the Namespace, Node, and Workspace, rechecks authorization and availability, and records the writer generation with the Run, Allocation, and create intent. The server must accept the required Workspace operation. A client cannot silently retry it as an ephemeral Run.
+
+Before allowing writes, the node verifies the owner record, filesystem, directory, project quota, and attachment generation. The bind uses shared cache coherence. Overlapping mounts, arbitrary host paths, and concurrent attachments are rejected. A missing or mismatched retained directory makes the data unavailable. Attach and recovery never create an empty replacement.
+
+Cancelling a Run retains the data. Writer release requires confirmed runtime, Sentry/Gofer, and mount cleanup, a matching durable generation receipt, and Allocation `RELEASED`. A terminal Run, an expired lease, a timeout, or revoked user access cannot transfer ownership. Delayed requests cannot affect a newer generation. SDK readiness waiters check for `READY` and an empty attachment without reserving it.
+
+A daemon restart can recover a live runtime on the same boot only with matching identity, storage enforcement, and execution authority. A reboot ends the processes. After the old attachment is released, a fresh Run can reuse the files. Access handles remain bound to the old Allocation. A Run with a Workspace can declare bounded outputs but cannot publish its rootfs.
+
+### Deletion
+
+Delete rejects an active or unresolved attachment and records durable deletion intent. The node uses verified directory descriptors to remove only the owned tree. It rejects substituted symlinks and unexpected mounts. Capacity and project IDs remain committed until cleanup is confirmed, including when the disk is unavailable. Node revocation alone provides no evidence of data removal.
 
 ## Allocation-Local Filesystems
 
@@ -50,14 +62,24 @@ Controld derives every rootfs-sealing command from the frozen Run and Environmen
 
 The final control-plane delete carries a presence-bearing output-sealing command built only from the persisted Run specification and its immutable retention deadline. It is an ephemeral command, not another output authority. When node recovery state exists, its declared-output copy must match the command exactly; when that state is unexpectedly absent, the node publishes explicit `node_unavailable` entries instead of an empty success manifest. The sealed manifest stores only a deterministic contract digest so retries cannot change paths, formats, media types, ordering, or the explicit zero-output contract. That digest is an integrity check, never an Allocation identity.
 
-The preserved implementation boundaries are `runtime/axnoded/internal/nodestate`, `internal/service/allocation`, and `internal/runtime/rootfsview`, with image lease coordination in `internal/environmentcache`. These are execution safety and recovery mechanisms, not generic storage-provider abstractions.
+## Cold backup and restore
 
-## Rebuild Boundary
+For a native installation, stop admission, drain executions and pending storage operations, and confirm that no writer remains. Follow the [native installation guide](../../deploy/standalone/INSTALL.md#protect-cold-backup-keys-and-credentials) to preserve a consistent set from the stopped installation.
 
-Protobuf, schema, node state, SDKs and deployment manifests change as one coordinated contract. Workspace metadata is introduced by a forward SQL migration that retains existing control state. Retained bytes and ownership must never be handled through development database reset or cache rebuilding. Native archive replacement is not a supported upgrade procedure; preserve the complete installation until a versioned maintenance protocol is qualified.
+| Part | Required evidence |
+| --- | --- |
+| Control state | PostgreSQL identities, authorizations, retained charges, writer generations, Run and Allocation records |
+| Data filesystem | Workspace bytes, directory identities, project assignments, quota limits, and filesystem identity |
+| Node state | Ownership markers and recovery records matching the control state and filesystem |
+| Installation | Archive and schema versions, configuration, service identities, protected keys, and administrator recovery material |
+| Execution inputs | Immutable image digests and continued access to the corresponding registry contents |
 
-After Axern establishes a stable external storage contract, its production upgrade policy must define versioned backup, migration, rollback, and deprecation behavior explicitly.
+A database dump paired with a live directory copy can capture different generations. A development reset, cache rebuild, or archive swap cannot restore retained data. Use only the [qualified archive transitions](../../deploy/standalone/INSTALL.md#qualify-an-experimental-archive-transition) for upgrades.
+
+For the [experimental replacement-Node procedure](../../deploy/standalone/INSTALL.md#qualify-a-replacement-node), fence the original installation and restore the stopped disk images in isolation using the same archive. Verify XFS identity, retained directories, and effective quotas. The replacement receives a fresh Node ID and credentials. The restore transaction revokes the original Node and commits the verified storage mappings before admission resumes. Workspaces keep their IDs and generations. Missing data, conflicting identity, or an unresolved writer blocks recovery. Verify access from a fresh Run and confirm that the old Allocation has no access.
 
 ## Validation
 
-Host-safe checks cover ownership, cleanup, resource accounting, inventory, and configuration. Linux truth checks cover runsc enforcement, mounts, restart recovery, file transfer, and cleanup; clean-rebuild checks keep central and node-local state aligned. Use the [verification tiers](../verification/local-full-verification.md) and [node verification matrix](../../runtime/axnoded/docs/verification.md) to select the required checks.
+For managed Workspaces, test competing writers, delayed requests, partial cleanup, restart, reboot, quota exhaustion, unavailable storage, and deletion with an active attachment. After release or isolated restore, verify the retained files from a fresh Allocation and check that the previous Allocation has lost access.
+
+Host checks cover ownership, accounting, inventory, and configuration. Linux checks exercise `runsc` enforcement, mounts, recovery, file transfer, and cleanup. Use the [verification tiers](../verification/local-full-verification.md) and [node verification matrix](../../runtime/axnoded/docs/verification.md) to select the required checks.

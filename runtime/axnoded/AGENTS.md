@@ -14,7 +14,7 @@
 | Writable rootfs, image ownership, or storage cleanup | [Rootfs Storage](docs/rootfs-storage.md) |
 | Capability observation, admission, or enforcement loss | [Observed Capability Providers](../../docs/architecture/observed-capability-providers.md) |
 | Node identity, registration, renewal, or revocation | [Node Identity Ownership And Recovery](../../control/controld/README.md#node-identity-ownership-and-recovery), [Node Configuration](docs/configuration.md) |
-| Node API authorization or operator/debug access | [Authorization](../../docs/architecture/authorization.md), [Operator Authority Boundary](../../docs/decisions/node-operator-authority-boundary.md) |
+| Node API authorization or operator/debug access | [Node-local operator authorization](../../docs/architecture/authorization.md#node-local-operator-authorization) |
 
 ## Ownership Boundaries
 

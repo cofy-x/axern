@@ -16,10 +16,10 @@ Use this document for repository layout, workspace membership, and build orchest
 | `deploy/`         | Native single-host, local, kind, image, and Helm deployment surfaces                                       |
 | `images/agents/`  | Layered Agent workload images and their pinned build inputs                            |
 | `mk/`, `Makefile` | Root orchestration and subsystem wrappers                                              |
-| `docs/`           | Product direction, current architecture, durable decisions, verification, and runbooks |
+| `docs/`           | Public API semantics, current architecture, verification, and operational procedures |
 | `examples/`       | Maintained user-facing examples                                                        |
 
-`apps/docs` is the publishable public documentation application. The root `docs/` tree remains the source of truth for engineering architecture, maintainer operations, verification contracts, and durable product design.
+`apps/docs` is the publishable public documentation application. The root `docs/` tree remains the source of truth for engineering architecture, maintainer operations, verification contracts, and public resource lifecycles.
 
 The [Module Guide](module-guide.md) maps active modules to their local contracts. Do not maintain a second module inventory here.
 

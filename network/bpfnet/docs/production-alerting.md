@@ -1,6 +1,6 @@
 # bpfnet Production Alerting
 
-This document defines the durable alert policy for bpfnet as the default Axern production NAT dataplane. It focuses on low-cardinality signals that distinguish dataplane failure and correctness risks from healthy close-path churn.
+When a node uses bpfnet, these low-cardinality signals distinguish dataplane failures and correctness risks from healthy close-path churn.
 
 ## Metric Contract
 

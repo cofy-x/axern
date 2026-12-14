@@ -45,11 +45,11 @@ axern namespace get team-a
 axern namespace delete team-a
 ```
 
-Workload commands default to the `default` namespace and accept `--namespace`. Only an inactive namespace can be deleted. Access within a namespace follows the roles in [Identity and namespace access](/guides/authorization/).
+Workload commands default to the `default` namespace and accept `--namespace`. Deletion requires all Runs to be terminal, Allocations to be released, and role bindings to be revoked. Delete retained Workspaces, Environments, and Secrets first. Access within a namespace follows the roles in [Identity and namespace access](/guides/authorization/).
 
 ## Quota and admission
 
-Quota bounds the CPU and memory a namespace may admit. Workloads that exceed the remaining quota are rejected at admission with a diagnostic code:
+Namespace quota covers CPU, memory, ephemeral storage, and retained [Workspace](/guides/workspaces/) bytes and inodes. Check remaining capacity and recent admission failures with these commands.
 
 ```bash
 axern quota get --namespace default

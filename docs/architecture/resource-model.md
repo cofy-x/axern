@@ -95,9 +95,9 @@ Overcommit changes control-plane admission capacity only. It does not change con
 
 ## Namespace Quota
 
-Namespace quota is a control-plane admission ceiling over active workload requests in a namespace. It limits the CPU, memory, and ephemeral-storage charges held by non-released Allocations, independent of which node runs each workload.
+Namespace quota limits CPU, memory, and ephemeral-storage requests across non-released Allocations. [Managed Workspaces](storage-architecture.md#managed-workspaces) account for retained bytes and inodes separately, including while detached.
 
-Omitted quota fields are unlimited. `quota unset` returns the namespace policy to unlimited CPU, memory, and ephemeral storage. Existing admitted workloads keep running if quota is lowered below current usage; future admissions are blocked until usage falls back under the new limit.
+Omitted fields are unlimited. `quota unset` clears all five limits. Lowering a limit preserves existing charges and blocks new requests that would exceed it.
 
 Typical namespace quota flow:
 
@@ -109,7 +109,7 @@ axern quota unset --namespace team-a
 axern namespace delete team-a
 ```
 
-Quota usage is based on Allocation resource charges until cleanup reaches `RELEASED`. A terminal Run continues to consume capacity while node cleanup is incomplete, preventing premature reuse of resources that may still be live.
+An Allocation holds its charge until cleanup reaches `RELEASED`, even when its Run has already terminated.
 
 Quota and node admission are separate gates:
 
@@ -120,7 +120,7 @@ Quota and node admission are separate gates:
 - runtime memory is already inside the sandbox budget and is never added as a hidden overhead charge
 - node-local daemons are outside sandbox cgroups and consume the separately qualified node system reserve, which is not namespace quota usage
 
-Namespace deletion is lifecycle cleanup, not quota reset. It rejects live operational state such as non-released Allocations, non-terminal Runs, live Environments, or Secrets. Historical terminal workload metadata can keep its namespace string for auditability without blocking deletion.
+Before deleting a Namespace, check the [resources and role bindings that block deletion](../../control/controld/docs/resource-quota.md#namespace-lifecycle). Clearing quota limits leaves those dependencies intact.
 
 ## Diagnostics
 

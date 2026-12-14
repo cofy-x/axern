@@ -2,7 +2,7 @@
 
 Rules and conventions for Axern contributors and agents.
 
-Product boundaries and general design rules belong to the [Agent Contract](../AGENTS.md). This document adds implementation conventions; use existing subsystem patterns before introducing a new style or helper layer.
+The [Agent Contract](../AGENTS.md) describes the current implementation and repository-wide working rules. Use the owning module’s conventions when changing its code.
 
 ## Go Interface Rules
 

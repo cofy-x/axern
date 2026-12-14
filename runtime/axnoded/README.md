@@ -36,7 +36,7 @@ Node lifecycle requests carry resolved secret env vars, resolved secret files, r
 
 Requests enter through `internal/api`, move through `internal/service`, then coordinate rootfs resolution, resources, persisted container state, the process-owned runsc executor, and sandbox-local `axern-sandboxd` operations. One axnoded process owns one runsc executor; Allocation requests and node-local metadata contain no runtime selector.
 
-gVisor (`runsc`) is the sole sandbox runtime for the long-term product direction, with no fallback or planned second backend. Missing required runtime or enforcement evidence fails closed. Planned Linux single-host packaging changes are defined in [Single-Host Agent Serving](../../docs/decisions/single-host-agent-serving.md); this document describes the current node implementation.
+If `runsc` is unavailable or the node cannot verify required enforcement, execution fails closed. See [runtime architecture](../../docs/architecture/runtime-architecture.md#runtime-invariants) for the checks shared with the control plane.
 
 One process-owned BoltDB under the configured store directory persists node-local resource snapshots and one atomic runtime/image ownership record per allocation. The database is opened once during service construction and closed only after resource writers stop during shutdown.
 

@@ -80,4 +80,4 @@ axern workspace get <workspace-id>
 
 Deletion is explicit and asynchronous. Active or unresolved attachments block it. The charge ends only after exact data cleanup is confirmed and the Workspace reaches `deleted`; a failed delete retains its charge and diagnosis. Never use a development reset or manual directory removal as a serving maintenance operation.
 
-The initial profile supports one writer, no concurrent read-only attachments, no arbitrary host paths, no resize and no shared multi-writer mounts. A Workspace cannot be combined with rootfs publication; bounded declared outputs remain available for explicit result handoff.
+The current profile supports one writer, no concurrent read-only attachments, no arbitrary host paths, no resize and no shared multi-writer mounts. A Run with a Workspace cannot publish its rootfs. Declare files or directories before starting to retrieve them as outputs. See the [Run guide](/guides/run/) for size limits and download deadlines.

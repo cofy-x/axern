@@ -87,7 +87,7 @@ For an externally reachable Grafana, set `observability.grafana.admin.existingSe
 
 ## Node Networking
 
-The chart defaults `node.network.natBackend` to `ebpf`. bpfnet is the default production NAT dataplane for supported Axern Linux nodes after the production replacement gates in [`network/bpfnet/docs/production-replacement-baseline.md`](../../../network/bpfnet/docs/production-replacement-baseline.md) pass. Use `node.network.natBackend=iptables` only as an explicit rollback backend.
+The chart defaults `node.network.natBackend` to `ebpf`. See the [bpfnet regression baseline](../../../network/bpfnet/docs/production-replacement-baseline.md) for the tested Linux configuration, metrics, and readiness checks.
 
 The eBPF backend requires TC ingress/egress to be ready; attach or reconciliation failure is fail-closed. TC ingress restores egress replies; public inbound access uses gatewayd and Allocation-bound TunnelSessions, not localhost DNAT. Select `node.network.natBackend=iptables` explicitly when the complete iptables backend is required. The two dataplanes are never mixed on IPv4.
 

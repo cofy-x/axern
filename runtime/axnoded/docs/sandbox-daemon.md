@@ -2,7 +2,7 @@
 
 `axern-sandboxd` is Axern's sandbox-local control plane for OCI workloads launched by `axnoded`. It runs as sandbox PID 1, supervises the original user entrypoint, exposes a private Unix-socket API, and gives Axern a runtime-neutral way to operate `runsc` sandboxes.
 
-OCI runtimes still own lifecycle, isolation, namespaces, cgroups, mounts, and runtime boundaries. Axern-owned sandbox-local operations should converge on sandboxd instead of OCI runtime `exec`.
+The OCI runtime manages lifecycle, isolation, namespaces, cgroups, and mounts. `axnoded` uses the private sandboxd API for process, file, and terminal operations.
 
 The managed Linux execution profile always sets `no_new_privileges`. Axern resolves each typed non-root Exec/PTY user before launching the process, clears supplementary groups and all five Linux capability sets, and verifies the child credentials and kernel controls before executing caller code. An explicit primary GID remains caller-selected. The static injected daemon uses a fixed internal child entrypoint; caller environment data crosses that root bootstrap only through a sealed anonymous descriptor and becomes the target environment after privilege reduction.
 
@@ -169,4 +169,3 @@ Sandboxd can run processes, read/write files, control PTYs, and optionally drive
 - Reject loose or oversized JSON before provider dispatch.
 - Keep SDKs and CLIs on Axern product APIs, never raw daemon endpoints.
 - Route product traffic through `axnoded` for exact Allocation identity, leases, node-local authorization, and error mapping.
-- Broker any future VNC or noVNC transport through Axern authorization policy rather than raw daemon endpoints.

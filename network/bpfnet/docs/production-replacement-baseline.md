@@ -1,21 +1,19 @@
-# bpfnet Production Replacement Baseline
+# bpfnet Regression Baseline
 
-This document is the reusable production replacement baseline for the bpfnet dataplane. It intentionally avoids environment-specific cluster names, regions, image tags, registry names, kubeconfigs, and rollout revisions.
+These measurements compare eBPF and iptables on Linux Kubernetes nodes. They apply to the workloads and configuration below. Recheck behavior on the target kernel and cluster before rollout.
 
 Use [Production Regression Runbook](production-regression-runbook.md) for the repeatable Kubernetes command matrix and [Production Alerting](production-alerting.md) for the runtime alert policy.
 
-## Decision
+## Tested Configuration
 
-bpfnet is production-usable as the default Axern NAT dataplane on real Linux Kubernetes nodes. It can replace the `iptables` backend for Allocation ingress and sandbox egress traffic when the acceptance gates in this document pass.
-
-Use these Helm values:
+The eBPF runs used these Helm values.
 
 - `node.network.natBackend = ebpf`
 - `node.network.ebpf.snatGcInterval = 1s`
 - `node.network.ebpf.snatTcpClosingTimeout = 2s`
 - `node.network.ebpf.snatDatagramIdleTimeout = 10s`
 
-The equivalent axnoded config shape is:
+The equivalent `axnoded` settings follow.
 
 - `nat_backend = "ebpf"`
 - `snat_gc_interval = "1s"`
@@ -35,7 +33,7 @@ The baseline applies to:
 
 ## Acceptance Gates
 
-Every production replacement validation must satisfy these gates:
+Check the following conditions on each eBPF validation run.
 
 | Gate                                 | Required result                                                                                 |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------- |
@@ -52,11 +50,11 @@ Late TCP non-SYN misses can be healthy close-path tail traffic when failures are
 
 ## Performance Baseline
 
-These numbers are the reference replacement baseline for future regressions. New validation runs do not need to beat every number, but they must stay in the same performance class and must satisfy the acceptance gates.
+Compare throughput and latency with runs at the same load, concurrency, and connection lifetime. Check failures and post-GC state alongside the performance numbers.
 
 ### TCP Short-Connection Churn
 
-This is the most important replacement proof because it stresses SNAT allocation, reverse lookups, close-path cleanup, and client ephemeral-port pressure.
+Short connections stress SNAT allocation, reverse lookups, close-path cleanup, and client ephemeral ports.
 
 | Path                            | Backend    | Requests | Concurrency | Client namespaces |      RPS |       P95 | Failures |
 | ------------------------------- | ---------- | -------: | ----------: | ----------------: | -------: | --------: | -------: |
@@ -67,7 +65,7 @@ Reference delta for eBPF:
 
 - throughput: `+32.538%`
 - P95 latency: `+4.169%`
-- failure count: lower than iptables in the same shape
+- failures in 90,000 requests: 0 with eBPF and 2 with iptables
 
 Required eBPF risk counters:
 
@@ -81,7 +79,7 @@ Required eBPF risk counters:
 
 ### TCP Steady-State Reuse And Pool
 
-Steady-state TCP reuse and pool paths represent SDK and HTTP-client style production traffic. bpfnet is expected to be comparable to iptables here; it does not need to be faster than iptables for replacement.
+Connection reuse and pooling model steady traffic from SDK and HTTP clients.
 
 | Path               | iptables RPS |  eBPF RPS | RPS Delta | iptables P95 |  eBPF P95 | P95 Delta | Failures |
 | ------------------ | -----------: | --------: | --------: | -----------: | --------: | --------: | -------: |
@@ -92,7 +90,7 @@ Both paths must keep `snatAllocExhausted=0`, `snatTcpReverseMissSynAcks=0`, and 
 
 ### TCP eBPF Soak
 
-Repeated eBPF-only runs prove the replacement path is stable without relying on a single successful comparison run.
+Each eBPF workload ran six times. The table reports aggregate request counts and per-run latency statistics.
 
 | Path                            | Runs | Requests | Failures |   Avg RPS |   Avg P95 |   Max P95 |
 | ------------------------------- | ---: | -------: | -------: | --------: | --------: | --------: |
@@ -110,7 +108,7 @@ Risk counters must stay quiet across soak:
 
 ### UDP Coverage
 
-These paths prove the replacement is not only a TCP-short optimization. eBPF should remain broadly comparable to iptables and must keep zero failures.
+The two UDP workloads use unconnected and connected sockets. Both require zero failures.
 
 | Path                   | iptables RPS |  eBPF RPS | RPS Delta | iptables P95 |  eBPF P95 | P95 Delta | Failures |
 | ---------------------- | -----------: | --------: | --------: | -----------: | --------: | --------: | -------: |
@@ -142,11 +140,11 @@ Required map behavior:
 | `snatMapAfter`  | bounded by the idle window | bounded by the idle window | no unexpected growth | may retain until idle timeout | may retain until idle timeout |
 | `snatMapPostGc` |                          0 |                          0 |                    0 |                             0 |                             0 |
 
-Use a larger explicit `snat_datagram_idle_timeout` only for workloads that need long-idle UDP or QUIC-like behavior. Do not change the short-message default to mask workload-specific long-idle requirements.
+Long-idle UDP sessions can outlive the tested `snat_datagram_idle_timeout`. Validate those workloads with an appropriate timeout.
 
 ## Rollout And Recovery Baseline
 
-Production replacement requires the operational path to be predictable:
+Check readiness and traffic after a rolling restart.
 
 - rolling restart of `node-all-in-one` returns every DaemonSet pod to ready;
 - `bpfnetctl check --json` returns `.ok=true` on every node after rollout;
@@ -162,15 +160,3 @@ The reference post-rollout smoke result:
 | `egress_tcp_reuse` |    10000 |        0 | 13452.519 |  8.213 ms |           0 |           0 |
 | `egress_tcp_pool`  |    10000 |        0 | 14221.048 |  7.897 ms |           0 |           0 |
 | `egress_udp`       |    10000 |        0 |  9446.183 | 13.961 ms |           0 |           0 |
-
-## Future Hardening
-
-These items strengthen production confidence but do not block replacing iptables for the validated Axern traffic shape:
-
-- multi-hour eBPF soak under mixed service and sandbox traffic;
-- node hard reboot and node replacement validation;
-- long-idle UDP and QUIC-like workloads with explicit datagram idle timeout;
-- additional Kubernetes node kernel versions;
-- larger cluster scale and higher cross-node concurrency.
-
-Future validation should update this document only when the acceptance gates or replacement baseline changes. Keep environment-specific command transcripts, kubeconfigs, image tags, and registry names outside this document.

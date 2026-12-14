@@ -1,16 +1,12 @@
 # SDK User Model
 
-This document defines the stable user-facing boundary shared by Axern SDKs and examples. Object identity, persistence, and ownership follow the [Stable Domain Model](domain-model.md).
+The Go, Python, and TypeScript SDKs expose [Axern resources](domain-model.md) through the public API. A `Sandbox` wraps a Run and its Allocation. Starting another Run creates a new execution identity.
 
-An experimental [single-writer Workspace](../decisions/single-writer-workspaces.md) retains files on its bound Node. Callers recover live access with the original Allocation ID or retrieve available sealed output using a persisted Run ID. Starting a fresh Run with a retained Workspace gives it a new execution identity.
-
-## Principles
-
-- Keep the first runnable example short.
-- Expose Axern concepts through the small product vocabulary of `Environment`, `Run`, `Sandbox`, and `Tunnel`.
-- Treat `Environment -> Run -> Allocation` as the only durable execution model. `Sandbox` owns SDK ergonomics and cleanup around that chain; it is not a separately persisted resource or a hidden Service.
-- Preserve the platform ownership model. SDK helpers should compile to public control-plane APIs instead of bypassing control-plane admission or node-local execution ownership.
-- Keep low-level clients available for advanced workflows, but make the happy path obvious.
+| What the caller wants to do | Which identity to keep |
+| --- | --- |
+| Reconnect to a live execution | Original Allocation ID |
+| Retrieve sealed outputs before expiry | Run ID |
+| Reuse files in a new execution on the bound Node | Experimental [Workspace](../architecture/storage-architecture.md#managed-workspaces) ID |
 
 ## Sandbox Files And Outputs
 

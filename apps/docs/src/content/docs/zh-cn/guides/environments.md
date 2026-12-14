@@ -45,11 +45,11 @@ axern namespace get team-a
 axern namespace delete team-a
 ```
 
-工作负载命令默认使用 `default` 命名空间，可用 `--namespace` 指定。只有不活跃的命名空间可以删除。命名空间内的访问遵循 [身份与命名空间访问](/zh-cn/guides/authorization/)中的角色模型。
+工作负载命令默认使用 `default` 命名空间，可用 `--namespace` 指定。删除命名空间前，所有 Run 都必须到达终态，所有 Allocation 都要完成释放。还需撤销角色绑定，并删除保留的 Workspace、Environment 和 Secret。命名空间内的访问遵循 [身份与命名空间访问](/zh-cn/guides/authorization/)中的角色模型。
 
 ## 配额与准入
 
-配额限制命名空间可准入的 CPU 和内存。超出剩余配额的工作负载会在准入时被拒绝，并携带诊断码：
+命名空间配额涵盖 CPU、内存、临时存储，以及 [Workspace](/zh-cn/guides/workspaces/) 保留的字节数和 inode 数。可以用以下命令查看剩余容量和近期准入失败记录。
 
 ```bash
 axern quota get --namespace default

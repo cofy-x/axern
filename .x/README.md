@@ -18,5 +18,5 @@ Start with the [Agent Contract](../AGENTS.md) and use this map to select context
 - Keep rules here durable and repository-wide.
 - Prefer links to executable configuration over copied workspace-member or command lists.
 - Keep module-specific prohibitions and task routes in `AGENTS.md`, package maps in architecture documents, and command details in the owning README or verification runbook.
-- Keep product direction, architecture explanations, and runbooks under `docs/`; use the [Documentation Guide](../docs/README.md) to route them.
-- Delete superseded process descriptions instead of preserving them as active guidance. Record a decision only when its rationale will constrain future changes.
+- Keep public API semantics, architecture explanations, and runbooks under `docs/`. Use the [Documentation Guide](../docs/README.md) to route them.
+- Remove obsolete guidance when the implementation changes. Keep research proposals separate from instructions for working on the current checkout.

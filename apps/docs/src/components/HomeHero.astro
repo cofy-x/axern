@@ -102,8 +102,8 @@ axern run python:3.12-slim -- python -c 'print(42)'`,
     </h1>
     <p class="ax-lede">
       {zh
-        ? '在一台 Linux 主机上，通过 gVisor 隔离执行 Agent 任务。你的应用负责规划与协作。'
-        : 'Run isolated agent tasks on one Linux host with gVisor. Your application handles planning and collaboration.'}
+        ? '通过 CLI 或 SDK 在 gVisor 沙箱中执行任务、查看进程并取回文件。'
+        : 'Use the CLI or SDKs to run tasks in gVisor sandboxes, inspect processes, and retrieve files.'}
     </p>
     <div class="ax-actions">
       <a class="ax-button ax-button--primary" href={`${base}/getting-started/`}>
@@ -184,11 +184,11 @@ axern run python:3.12-slim -- python -c 'print(42)'`,
     <h2 id="ax-open-heading">{zh ? '掌握你的 Agent 执行层' : 'Own your agent execution layer'}</h2>
   </div>
   <div class="ax-open-source__copy">
-    <p>{zh ? 'Axern 的控制面、Gateway、节点运行时、CLI 与 SDK 在同一 Apache-2.0 仓库中。你可以运行现有本地开发栈、检查执行契约，并参与以单机为先的产品演进。' : 'Axern keeps its control plane, gateway, node runtime, CLI, and SDKs in one Apache-2.0 repository. Run the existing local development stack, inspect its execution contracts, and contribute to the single-host-first direction.'}</p>
+    <p>{zh ? 'Axern 的控制面、网关、节点运行时、CLI 和 SDK 都在同一个 Apache-2.0 仓库中。可以从一次 SDK 调用开始，跟踪任务如何到达执行节点。' : 'Follow a request from the SDK through the gateway to the execution node. The control plane, gateway, node runtime, CLI, and SDKs share one Apache-2.0 repository.'}</p>
     <div class="ax-actions">
       <a class="ax-button ax-button--primary" href="https://github.com/cofy-x/axern">{zh ? '浏览 GitHub 仓库' : 'Explore the repository'}</a>
-      <a class="ax-button" href="https://github.com/cofy-x/axern/blob/main/docs/decisions/single-host-agent-serving.md">{zh ? '单机设计决策' : 'Single-host design'}</a>
-      <a class="ax-button" href="https://github.com/cofy-x/axern/blob/main/docs/product/product-direction.md">{zh ? '产品方向' : 'Product direction'}</a>
+      <a class="ax-button" href={`${base}/architecture/`}>{zh ? '整体架构' : 'Architecture'}</a>
+      <a class="ax-button" href={`${base}/architecture/sandbox-model/`}>{zh ? 'Sandbox 模型' : 'Sandbox model'}</a>
     </div>
   </div>
 </section>

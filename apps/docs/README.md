@@ -6,9 +6,13 @@ This package builds the public documentation at [`axern.cofy-x.space`](https://a
 
 `src/content/docs/` owns public user journeys for installation, CLI, SDKs, and concise platform concepts. English pages are normative. Files under `src/content/docs/zh-cn/` translate selected pages; missing translations use Starlight's explicit English fallback.
 
-The repository root [`docs/`](../../docs/README.md) owns detailed engineering architecture, maintainer operations, verification contracts, and product design. Public pages link to those documents when readers need implementation detail instead of duplicating them.
+The repository [documentation guide](../../docs/README.md) links to current API behavior, engineering architecture, verification, and maintainer operations.
 
-Homepage and shared visual work follows the repository's [documentation site visual direction](../../docs/decisions/docs-site-visual-direction.md).
+## Homepage
+
+The English and Simplified Chinese homepages share components. Guide cards read localized titles and descriptions from the linked pages at build time. The Sandbox and Concurrent Runs controls illustrate the current execution model. All essential information must remain accessible without WebGL.
+
+Check both languages on desktop and mobile in light and dark themes. Test keyboard navigation, reduced motion, code copying and internal links. Run `make docs-layout-check` for the built site in addition to `make docs-verify`.
 
 Shared styles use one stable entrypoint at `src/styles/custom.css`:
 

@@ -57,7 +57,7 @@ Current reasons:
 | `PLACEMENT_CAPACITY_EXHAUSTED`        | Placement rejected candidates for CPU, memory, or ephemeral-storage capacity.                                           | `FailedPrecondition` |
 | `NODE_SELECTION_ERROR`                | Placement found no eligible node for non-capacity reasons such as runtime, selector, readiness, or capability mismatch. | `FailedPrecondition` |
 
-Human-readable error messages remain stable enough for operators, but workload state, CLI rendering, SDKs, and future clients should prefer `axern.control.common.v1.WorkloadDiagnosticCode` when it is available. Run views expose that shared diagnostic code directly. Quota, node capacity, and placement capacity failures map to `WORKLOAD_DIAGNOSTIC_CODE_ADMISSION_BLOCKED`; non-capacity placement failures map to node selection.
+Use `axern.control.common.v1.WorkloadDiagnosticCode` for programmatic decisions when available. The error message provides context for operators. Run views expose that shared diagnostic code directly. Quota, node capacity, and placement capacity failures map to `WORKLOAD_DIAGNOSTIC_CODE_ADMISSION_BLOCKED`. Non-capacity placement failures map to node selection.
 
 ## Observability
 
